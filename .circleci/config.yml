@@ -1,0 +1,56 @@
+version: 2.1
+jobs:
+  build:
+    machine:
+      image: ubuntu-2204:current
+    resource_class: large
+    steps:
+      - run:
+          name: Setup + sync slim source
+          no_output_timeout: 2h
+          command: |
+            set -x
+            df -h; free -h; nproc
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq git-core gnupg flex bison build-essential zip curl zlib1g-dev gcc-multilib g++-multilib libc6-dev-i386 libncurses5 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z-dev libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig ccache python3
+            curl -s https://storage.googleapis.com/git-repo-downloads/repo > /tmp/repo && chmod +x /tmp/repo && sudo mv /tmp/repo /usr/local/bin/repo
+            git config --global user.email xandroid@local; git config --global user.name Xandroid
+            mkdir -p ~/xandroid && cd ~/xandroid
+            repo init -u https://github.com/crdroidandroid/android.git -b 12.1 --depth=1 --no-repo-verify < /dev/null
+            mkdir -p .repo/local_manifests
+            git clone --depth=1 -b android-12.0 https://github.com/phhusson/treble_manifest /tmp/treble_manifest
+            cp /tmp/treble_manifest/*.xml .repo/local_manifests/; rm -f .repo/local_manifests/replace.xml
+            git clone --depth=1 https://github.com/mdjisan790p/Xandroid /tmp/xa-scripts
+            cp /tmp/xa-scripts/xandroid.xml .repo/local_manifests/xandroid.xml
+            repo sync -c -j4 --no-tags --no-clone-bundle --optimized-fetch --prune --no-repo-verify
+            rm -rf kernel .repo/project-objects .repo/projects
+            du -sh .; df -h
+      - run:
+          name: Patch + generate + lunch
+          no_output_timeout: 1h
+          command: |
+            set -x; cd ~/xandroid
+            rm -rf /tmp/patches-repo
+            git clone --depth=1 -b 12.1 https://github.com/mdjisan790p/crDroid_gsi /tmp/patches-repo
+            bash /tmp/patches-repo/patches/apply-patches.sh /tmp/patches-repo || true
+            cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
+            cd device/phh/treble && bash generate.sh crDroid && cd ~/xandroid
+            ls device/phh/treble/*.mk | head
+      - run:
+          name: Build systemimage
+          no_output_timeout: 5h
+          command: |
+            set -x; cd ~/xandroid
+            export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=15G
+            ccache -M 15G || true
+            source build/envsetup.sh
+            lunch treble_arm64_bgN-userdebug
+            make -j4 systemimage
+            ls -lh out/target/product/*/system.img
+            mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img
+      - store_artifacts:
+          path: /tmp/out
+workflows:
+  build-xandroid:
+    jobs:
+      - build
