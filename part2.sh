@@ -9,7 +9,7 @@ if [ ! -d device/phh/treble ]; then
  git clone --depth=1 https://github.com/phhusson/treble_manifest -b android-12.0 /tmp/treble_manifest
  cp /tmp/treble_manifest/*.xml .repo/local_manifests/ 2>/dev/null; rm -f .repo/local_manifests/replace.xml
  step "Syncing treble projects..."
- repo sync -c -j4 --no-tags --no-clone-bundle device/phh/treble vendor/hardware_overlay treble_app vendor/vndk-tests 2>&1 | tail -5
+ repo sync -c -j4 --no-tags --no-clone-bundle device/phh/treble vendor/hardware_overlay vendor/partner_gms vendor/vndk-tests vendor/interfaces 2>&1 | tail -5
 fi
 ls device/phh/treble/generate.sh && ok "Treble device ready"
 cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
