@@ -30,6 +30,7 @@ jobs:
             bash /tmp/patches-repo/patches/apply-patches.sh /tmp/patches-repo || true
             cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
             cd device/phh/treble && bash generate.sh crDroid && cd ~/xandroid
+            echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage' >> device/phh/treble/crDroid.mk
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
             source build/envsetup.sh
             lunch treble_arm64_bgN-userdebug
