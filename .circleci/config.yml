@@ -51,6 +51,7 @@ jobs:
             ls out/target/product/*/system.img
             mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img && ls -lh /tmp/out
       - save_cache:
+          when: always
           key: ccache-v1-{{ epoch }}
           paths:
             - ~/ccache
