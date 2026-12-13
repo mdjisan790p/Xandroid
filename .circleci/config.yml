@@ -32,6 +32,7 @@ jobs:
             cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
             cd device/phh/treble && bash generate.sh crDroid && cd ~/xandroid
             echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bgN.mk
+            rm -rf external/chromium-webview
             sed -i '/health_charging_control_defaults/d' hardware/lineage/interfaces/health/aidl/default/Android.bp
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
             source build/envsetup.sh
