@@ -36,6 +36,7 @@ jobs:
             echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bgN.mk
             rm -rf external/chromium-webview
             rm -rf vendor/partner_gms/etc/sysconfig vendor/partner_gms/etc/preferred-apps
+            grep -rl srec vendor/lineage/config/ | xargs -r sed -i '/srec/d' || true
             grep -rl apns-conf vendor/lineage/config/ | xargs -r sed -i '/apns-conf/d' || true
             grep -rl 'google.xml' vendor/lineage/config/ | xargs -r sed -i '/google.xml/d' || true
             sed -i '/health_charging_control_defaults/d' hardware/lineage/interfaces/health/aidl/default/Android.bp
