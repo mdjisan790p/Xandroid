@@ -23,6 +23,7 @@ jobs:
             cp /tmp/treble_manifest/*.xml .repo/local_manifests/; rm -f .repo/local_manifests/replace.xml
             git clone --depth=1 https://github.com/mdjisan790p/Xandroid /tmp/xa-scripts
             cp /tmp/xa-scripts/xandroid.xml .repo/local_manifests/xandroid.xml
+            sed -i '/external\/exfat/d' .repo/local_manifests/manifest.xml
             repo sync -c -j4 --no-tags --no-clone-bundle --optimized-fetch --prune --no-repo-verify
             rm -rf .repo
             git clone --depth=1 -b 12.1 https://github.com/mdjisan790p/crDroid_gsi /tmp/patches-repo
