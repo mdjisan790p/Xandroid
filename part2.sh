@@ -10,7 +10,7 @@ rm -rf /tmp/patches-repo
 git clone --depth=1 -b 12.1 https://github.com/mdjisan790p/crDroid_gsi /tmp/patches-repo
 ok "Patches downloaded"
 step "Applying patches..."
-bash /tmp/patches-repo/patches/apply-patches.sh /tmp/xandroid > /kaggle/working/patch.log 2>&1
+bash /tmp/patches-repo/patches/apply-patches.sh /tmp/patches-repo > /kaggle/working/patch.log 2>&1
 if [ $? -eq 0 ]; then ok "Patches applied"; else echo -e "${R}[x] Patch error${N}"; tail -30 /kaggle/working/patch.log; exit 1; fi
 step "Build setup..."
 source build/envsetup.sh > /dev/null 2>&1
