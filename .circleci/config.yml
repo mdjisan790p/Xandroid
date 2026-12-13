@@ -5,6 +5,9 @@ jobs:
       image: ubuntu-2204:current
     resource_class: large
     steps:
+      - restore_cache:
+          keys:
+            - ccache-v1
       - run:
           name: Setup + sync + build
           no_output_timeout: 55m
@@ -43,8 +46,14 @@ jobs:
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
             source build/envsetup.sh
             lunch treble_arm64_bvN-userdebug
-            make -j4 systemimage
+            timeout 2700 make -j4 systemimage || true
+            ccache -s || true
+            ls out/target/product/*/system.img
             mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img && ls -lh /tmp/out
+      - save_cache:
+          key: ccache-v1-{{ epoch }}
+          paths:
+            - ~/ccache
       - store_artifacts:
           path: /tmp/out
 workflows:
