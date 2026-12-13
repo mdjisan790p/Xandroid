@@ -32,8 +32,8 @@ jobs:
             cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
             cd device/phh/treble && bash generate.sh crDroid && cd ~/xandroid
             echo 'BUILD_BROKEN_DUP_RULES := true' >> device/phh/treble/BoardConfig.mk
-            echo 'LINEAGE_BUILD := treble' >> device/phh/treble/treble_arm64_bgN.mk
-            echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bgN.mk
+            echo 'LINEAGE_BUILD := treble' >> device/phh/treble/treble_arm64_bvN.mk
+            echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bvN.mk
             rm -rf external/chromium-webview
             rm -rf vendor/partner_gms/etc/sysconfig vendor/partner_gms/etc/preferred-apps
             find vendor/partner_gms -type d -name srec -exec rm -rf {} + 2>/dev/null; grep -rl srec vendor/partner_gms/ --include=*.mk --include=*.bp | xargs -r sed -i '/srec/d' || true
@@ -42,7 +42,7 @@ jobs:
             sed -i '/health_charging_control_defaults/d' hardware/lineage/interfaces/health/aidl/default/Android.bp
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
             source build/envsetup.sh
-            lunch treble_arm64_bgN-userdebug
+            lunch treble_arm64_bvN-userdebug
             make -j4 systemimage
             mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img && ls -lh /tmp/out
       - store_artifacts:
