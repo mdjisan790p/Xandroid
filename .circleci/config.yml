@@ -31,7 +31,7 @@ jobs:
             rm -rf .repo
             cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
             cd device/phh/treble && bash generate.sh crDroid && cd ~/xandroid
-            echo 'BUILD_BROKEN_DUP_RULES := true' >> device/phh/treble/treble_arm64_bgN.mk
+            echo 'BUILD_BROKEN_DUP_RULES := true' >> device/phh/treble/BoardConfig.mk
             echo 'LINEAGE_BUILD := treble' >> device/phh/treble/treble_arm64_bgN.mk
             echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bgN.mk
             rm -rf external/chromium-webview
