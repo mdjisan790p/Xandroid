@@ -35,6 +35,7 @@ jobs:
             echo 'LINEAGE_BUILD := treble' >> device/phh/treble/treble_arm64_bgN.mk
             echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bgN.mk
             rm -rf external/chromium-webview
+            find vendor/partner_gms -name google.xml -delete
             grep -rl apns-conf vendor/lineage/config/ | xargs -r sed -i '/apns-conf/d' || true
             grep -rl 'google.xml' vendor/lineage/config/ | xargs -r sed -i '/google.xml/d' || true
             sed -i '/health_charging_control_defaults/d' hardware/lineage/interfaces/health/aidl/default/Android.bp
