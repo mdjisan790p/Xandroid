@@ -35,6 +35,7 @@ jobs:
             echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> device/phh/treble/treble_arm64_bgN.mk
             rm -rf external/chromium-webview
             grep -rl apns-conf vendor/lineage/config/ | xargs sed -i '/apns-conf/d'
+            grep -rl 'sysconfig/google.xml' vendor/lineage/ --include=*.mk | xargs sed -i '/sysconfig\/google.xml/d'
             sed -i '/health_charging_control_defaults/d' hardware/lineage/interfaces/health/aidl/default/Android.bp
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
             source build/envsetup.sh
