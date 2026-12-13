@@ -1,15 +1,12 @@
 version: 2.1
-executors:
-  mach:
+jobs:
+  build:
     machine:
       image: ubuntu-2204:current
     resource_class: large
-jobs:
-  sync:
-    executor: mach
     steps:
       - run:
-          name: Setup + sync source
+          name: Setup + sync + build
           no_output_timeout: 55m
           command: |
             set -x
@@ -31,46 +28,7 @@ jobs:
             git clone --depth=1 -b 12.1 https://github.com/mdjisan790p/crDroid_gsi /tmp/patches-repo
             bash /tmp/patches-repo/patches/apply-patches.sh /tmp/patches-repo || true
             cp /tmp/patches-repo/crDroid.mk device/phh/treble/ 2>/dev/null || curl -sL https://raw.githubusercontent.com/mdjisan790p/crDroid_gsi/12.1/crDroid.mk -o device/phh/treble/crDroid.mk
-            cd device/phh/treble && bash generate.sh crDroid
-            du -sh ~/xandroid; df -h
-      - persist_to_workspace:
-          root: ~/
-          paths:
-            - xandroid
-  build1:
-    executor: mach
-    steps:
-      - attach_workspace:
-          at: ~/
-      - run:
-          name: Build part 1
-          no_output_timeout: 55m
-          command: |
-            set -x; cd ~/xandroid
-            export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
-            sudo -E apt-get update -qq && sudo -E apt-get install -y -qq ccache python3 zip unzip flex bison build-essential libxml2-utils xsltproc fontconfig
-            export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
-            source build/envsetup.sh
-            lunch treble_arm64_bgN-userdebug
-            timeout 3000 make -j4 systemimage || true
-            du -sh out ~/ccache 2>/dev/null; df -h
-      - persist_to_workspace:
-          root: ~/
-          paths:
-            - xandroid/out
-            - ccache
-  build2:
-    executor: mach
-    steps:
-      - attach_workspace:
-          at: ~/
-      - run:
-          name: Build part 2 finish
-          no_output_timeout: 55m
-          command: |
-            set -x; cd ~/xandroid
-            export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
-            sudo -E apt-get update -qq && sudo -E apt-get install -y -qq ccache python3 zip unzip flex bison build-essential libxml2-utils xsltproc fontconfig
+            cd device/phh/treble && bash generate.sh crDroid && cd ~/xandroid
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G
             source build/envsetup.sh
             lunch treble_arm64_bgN-userdebug
@@ -81,8 +39,4 @@ jobs:
 workflows:
   build-xandroid:
     jobs:
-      - sync
-      - build1:
-          requires: [sync]
-      - build2:
-          requires: [build1]
+      - build
