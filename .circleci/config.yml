@@ -7,7 +7,7 @@ jobs:
     steps:
       - restore_cache:
           keys:
-            - ccache-v1
+            - out-v1
       - run:
           name: Setup + sync + build
           no_output_timeout: 55m
@@ -52,9 +52,9 @@ jobs:
             mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img && ls -lh /tmp/out
       - save_cache:
           when: always
-          key: ccache-v1-{{ epoch }}
+          key: out-v1-{{ epoch }}
           paths:
-            - ~/ccache
+            - ~/xandroid/out
       - store_artifacts:
           path: /tmp/out
 workflows:
