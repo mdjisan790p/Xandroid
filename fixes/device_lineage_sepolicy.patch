@@ -1,0 +1,16 @@
+diff --git a/common/sepolicy.mk b/common/sepolicy.mk
+index 561d341..ebad1e2 100644
+--- a/common/sepolicy.mk
++++ b/common/sepolicy.mk
+@@ -1,3 +1,5 @@
++ifndef XA_SEPOLICY_GUARD
++XA_SEPOLICY_GUARD := true
+ #
+ # This policy configuration will be used by all products that
+ # inherit from Lineage
+@@ -38,3 +40,5 @@ endif
+ ifeq ($(PRODUCT_IS_ATV), true)
+ include device/lineage/sepolicy/atv/sepolicy.mk
+ endif
++
++endif

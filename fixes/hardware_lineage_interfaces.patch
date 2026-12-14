@@ -1,0 +1,12 @@
+diff --git a/health/aidl/default/Android.bp b/health/aidl/default/Android.bp
+index 3eac9e1..7eacc94 100644
+--- a/health/aidl/default/Android.bp
++++ b/health/aidl/default/Android.bp
+@@ -6,7 +6,6 @@
+ 
+ cc_binary {
+     name: "vendor.lineage.health-service.default",
+-    defaults: ["health_charging_control_defaults"],
+     vendor: true,
+     relative_install_path: "hw",
+     init_rc: ["vendor.lineage.health-service.default.rc"],

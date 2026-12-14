@@ -1,0 +1,23 @@
+diff --git a/config/data_only.mk b/config/data_only.mk
+index 5ff877c..77256e5 100644
+--- a/config/data_only.mk
++++ b/config/data_only.mk
+@@ -1,6 +1,5 @@
+ # World APN list
+ PRODUCT_PACKAGES += \
+-    apns-conf.xml
+ 
+ # Telephony packages
+ PRODUCT_PACKAGES += \
+diff --git a/config/telephony.mk b/config/telephony.mk
+index 6adf48d..fa6374d 100644
+--- a/config/telephony.mk
++++ b/config/telephony.mk
+@@ -4,7 +4,6 @@ PRODUCT_PACKAGES += \
+ 
+ # World APN list
+ PRODUCT_PACKAGES += \
+-    apns-conf.xml
+ 
+ # Telephony packages
+ PRODUCT_PACKAGES += \

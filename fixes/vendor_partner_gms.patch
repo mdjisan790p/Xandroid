@@ -1,0 +1,744 @@
+diff --git a/apps/Velvet/Android.mk b/apps/Velvet/Android.mk
+index e61c371..1639e79 100644
+--- a/apps/Velvet/Android.mk
++++ b/apps/Velvet/Android.mk
+@@ -14,7 +14,6 @@ LOCAL_MODULE_OWNER := google
+ LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_PRODUCT_MODULE := true
+-LOCAL_MODULE_PATH := $$(TARGET_OUT_PRODUCT)/usr/srec/en-US
+ LOCAL_SRC_FILES := OfflineVoiceRecognitionLanguagePacks/en-US/$$(LOCAL_MODULE)
+ include $$(BUILD_PREBUILT)
+ endef
+diff --git a/etc/preferred-apps/Android.bp b/etc/preferred-apps/Android.bp
+deleted file mode 100644
+index 9686077..0000000
+--- a/etc/preferred-apps/Android.bp
++++ /dev/null
+@@ -1,15 +0,0 @@
+-prebuilt_etc {
+-    name: "preferred_apps_google",
+-    product_specific: true,
+-    sub_dir: "preferred-apps",
+-    src: "google.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "preferred_apps_google_go",
+-    product_specific: true,
+-    sub_dir: "preferred-apps",
+-    src: "google_go.xml",
+-    filename_from_src: true,
+-}
+diff --git a/etc/preferred-apps/google.xml b/etc/preferred-apps/google.xml
+deleted file mode 100644
+index b12fb41..0000000
+--- a/etc/preferred-apps/google.xml
++++ /dev/null
+@@ -1,260 +0,0 @@
+-<?xml version='1.0' encoding='utf-8' standalone='yes'?>
+-<preferred-activities>
+-    <item name="com.google.android.apps.photos/.home.HomeActivity">
+-        <filter>
+-            <action name="android.intent.action.MAIN" />
+-            <cat name="android.intent.category.APP_GALLERY" />
+-            <cat name="android.intent.category.DEFAULT" />
+-        </filter>
+-    </item>
+-    <item name="com.google.android.apps.photos/.pager.HostPhotoPagerActivity">
+-        <filter>
+-            <action name="android.intent.action.VIEW" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <!-- get from /libcore/luni/src/main/java/libcore/net/MimeUtils.java, because "image/*" "image/" "image" invalid -->
+-            <type name="image/bmp" />
+-            <type name="image/gif" />
+-            <type name="image/ico" />
+-            <type name="image/ief" />
+-            <type name="image/jpeg" />
+-            <type name="image/pcx" />
+-            <type name="image/png" />
+-            <type name="image/svg+xml" />
+-            <type name="image/tiff" />
+-            <type name="image/vnd.djvu" />
+-            <type name="image/vnd.wap.wbmp" />
+-            <type name="image/webp" />
+-            <type name="image/x-adobe-dng" />
+-            <type name="image/x-canon-cr2" />
+-            <type name="image/x-cmu-raster" />
+-            <type name="image/x-coreldraw" />
+-            <type name="image/x-coreldrawpattern" />
+-            <type name="image/x-coreldrawtemplate" />
+-            <type name="image/x-corelphotopaint" />
+-            <type name="image/x-fuji-raf" />
+-            <type name="image/x-icon" />
+-            <type name="image/x-jg" />
+-            <type name="image/x-jng" />
+-            <type name="image/x-ms-bmp" />
+-            <type name="image/x-nikon-nef" />
+-            <type name="image/x-nikon-nrw" />
+-            <type name="image/x-olympus-orf" />
+-            <type name="image/x-panasonic-rw2" />
+-            <type name="image/x-pentax-pef" />
+-            <type name="image/x-photoshop" />
+-            <type name="image/x-portable-anymap" />
+-            <type name="image/x-portable-bitmap" />
+-            <type name="image/x-portable-graymap" />
+-            <type name="image/x-portable-pixmap" />
+-            <type name="image/x-rgb" />
+-            <type name="image/x-samsung-srw" />
+-            <type name="image/x-sony-arw" />
+-            <type name="image/x-xbitmap" />
+-            <type name="image/x-xpixmap" />
+-            <type name="image/x-xwindowdump" />
+-            <!-- get from Photos AndroidManifest.xml -->
+-            <type name="video/3gpp" />
+-            <type name="video/3gpp" />
+-            <type name="video/3gpp2" />
+-            <type name="video/avi" />
+-            <type name="video/mp4" />
+-            <type name="video/mpeg" />
+-            <type name="video/mpeg4" />
+-            <type name="video/quicktime" />
+-            <type name="video/webm" />
+-            <type name="video/x-matroska" />
+-        </filter>
+-    </item>
+-    <item name="com.google.android.apps.docs.editors.sheets/com.google.android.apps.docs.editors.trix.quicksheet.QuickSheetDocumentOpenerActivityAlias">
+-        <filter>
+-            <action name="android.intent.action.EDIT" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <type name="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+-            <type name="application/vnd.ms-excel.sheet.macroenabled.12" />
+-            <type name="application/vnd.ms-excel" />
+-            <type name="application/vnd.ms-excel.addin.macroenabled.12" />
+-            <type name="application/vnd.ms-excel.template.macroenabled.12" />
+-            <type name="application/vnd.openxmlformats-officedocument.spreadsheetml.template" />
+-            <type name="application/x-msexcel" />
+-        </filter>
+-    </item>
+-    <item name="com.google.android.apps.docs.editors.docs/com.google.android.apps.docs.editors.kix.quickword.QuickWordDocumentOpenerActivityAlias">
+-      <filter>
+-            <action name="android.intent.action.EDIT" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <type name="application/vnd.ms-word" />
+-            <type name="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+-            <type name="application/vnd.ms-word.document.macroenabled.12" />
+-            <type name="application/msword" />
+-            <type name="application/vnd.ms-word.template.macroenabled.12" />
+-            <type name="application/vnd.openxmlformats-officedocument.wordprocessingml.template" />
+-            <type name="application/x-msword" />
+-      </filter>
+-    </item>
+-    <item name="com.google.android.apps.docs.editors.slides/com.google.android.apps.docs.editors.kix.quickword.QuickWordDocumentOpenerActivityAlias">
+-      <filter>
+-            <action name="android.intent.action.EDIT" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <type name="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+-            <type name="application/vnd.ms-powerpoint" />
+-            <type name="application/vnd.openxmlformats-officedocument.presentationml.template" />
+-            <type name="application/vnd.ms-powerpoint.presentation.macroenabled.12" />
+-            <type name="application/vnd.openxmlformats-officedocument.presentationml.slideshow" />
+-            <type name="application/vnd.ms-powerpoint.slideshow.macroenabled.12" />
+-            <type name="application/x-mspowerpoint" />
+-
+-      </filter>
+-    </item>
+-    <item name="com.google.android.music/.ui.playback.AudioPreviewActivity">
+-        <filter>
+-            <action name="android.intent.action.VIEW" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <scheme name="file" />
+-            <!-- get from /libcore/luni/src/main/java/libcore/net/MimeUtils.java, because "audio/*" invalid -->
+-            <type name="audio/3gpp" />
+-            <type name="audio/aac" />
+-            <type name="audio/aac-adts" />
+-            <type name="audio/amr" />
+-            <type name="audio/amr-wb" />
+-            <type name="audio/basic" />
+-            <type name="audio/flac" />
+-            <type name="audio/imelody" />
+-            <type name="audio/midi" />
+-            <type name="audio/mobile-xmf" />
+-            <type name="audio/mpeg" />
+-            <type name="audio/mpegurl" />
+-            <type name="audio/ogg" />
+-            <type name="audio/mp3" />
+-            <type name="audio/prs.sid" />
+-            <type name="audio/qcelp" />
+-            <type name="audio/x-aiff" />
+-            <type name="audio/x-gsm" />
+-            <type name="audio/x-matroska" />
+-            <type name="audio/x-mpegurl" />
+-            <type name="audio/x-ms-wma" />
+-            <type name="audio/x-ms-wax" />
+-            <type name="audio/x-pn-realaudio" />
+-            <type name="audio/x-realaudio" />
+-            <type name="audio/x-scpls" />
+-            <type name="audio/x-sd2" />
+-            <type name="audio/x-wav" />
+-            <!-- get from Music2 AndroidManifest.xml -->
+-            <type name="application/ogg" />
+-            <type name="application/x-ogg" />
+-            <type name="application/itunes" />
+-        </filter>
+-        <filter>
+-            <action name="android.intent.action.VIEW" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <scheme name="http" />
+-            <!-- get from /libcore/luni/src/main/java/libcore/net/MimeUtils.java, because "audio/*" invalid -->
+-            <type name="audio/3gpp" />
+-            <type name="audio/aac" />
+-            <type name="audio/aac-adts" />
+-            <type name="audio/amr" />
+-            <type name="audio/amr-wb" />
+-            <type name="audio/basic" />
+-            <type name="audio/flac" />
+-            <type name="audio/imelody" />
+-            <type name="audio/midi" />
+-            <type name="audio/mobile-xmf" />
+-            <type name="audio/mpeg" />
+-            <type name="audio/mpegurl" />
+-            <type name="audio/ogg" />
+-            <type name="audio/mp3" />
+-            <type name="audio/prs.sid" />
+-            <type name="audio/qcelp" />
+-            <type name="audio/x-aiff" />
+-            <type name="audio/x-gsm" />
+-            <type name="audio/x-matroska" />
+-            <type name="audio/x-mpegurl" />
+-            <type name="audio/x-ms-wma" />
+-            <type name="audio/x-ms-wax" />
+-            <type name="audio/x-pn-realaudio" />
+-            <type name="audio/x-realaudio" />
+-            <type name="audio/x-scpls" />
+-            <type name="audio/x-sd2" />
+-            <type name="audio/x-wav" />
+-            <!-- get from Music2 AndroidManifest.xml -->
+-            <type name="application/ogg" />
+-            <type name="application/x-ogg" />
+-            <type name="application/itunes" />
+-        </filter>
+-        <filter>
+-            <action name="android.intent.action.VIEW" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <scheme name="https" />
+-            <!-- get from /libcore/luni/src/main/java/libcore/net/MimeUtils.java, because "audio/*" invalid -->
+-            <type name="audio/3gpp" />
+-            <type name="audio/aac" />
+-            <type name="audio/aac-adts" />
+-            <type name="audio/amr" />
+-            <type name="audio/amr-wb" />
+-            <type name="audio/basic" />
+-            <type name="audio/flac" />
+-            <type name="audio/imelody" />
+-            <type name="audio/midi" />
+-            <type name="audio/mobile-xmf" />
+-            <type name="audio/mpeg" />
+-            <type name="audio/mpegurl" />
+-            <type name="audio/ogg" />
+-            <type name="audio/mp3" />
+-            <type name="audio/prs.sid" />
+-            <type name="audio/qcelp" />
+-            <type name="audio/x-aiff" />
+-            <type name="audio/x-gsm" />
+-            <type name="audio/x-matroska" />
+-            <type name="audio/x-mpegurl" />
+-            <type name="audio/x-ms-wma" />
+-            <type name="audio/x-ms-wax" />
+-            <type name="audio/x-pn-realaudio" />
+-            <type name="audio/x-realaudio" />
+-            <type name="audio/x-scpls" />
+-            <type name="audio/x-sd2" />
+-            <type name="audio/x-wav" />
+-            <!-- get from Music2 AndroidManifest.xml -->
+-            <type name="application/ogg" />
+-            <type name="application/x-ogg" />
+-            <type name="application/itunes" />
+-        </filter>
+-    </item>
+-    <item name="com.google.android.music/.ui.MusicUrlHandlerActivity">
+-        <filter>
+-            <action name="android.intent.action.VIEW" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <scheme name="content" />
+-            <!-- get from /libcore/luni/src/main/java/libcore/net/MimeUtils.java, because "audio/*" invalid -->
+-            <type name="audio/3gpp" />
+-            <type name="audio/aac" />
+-            <type name="audio/aac-adts" />
+-            <type name="audio/amr" />
+-            <type name="audio/amr-wb" />
+-            <type name="audio/basic" />
+-            <type name="audio/flac" />
+-            <type name="audio/imelody" />
+-            <type name="audio/midi" />
+-            <type name="audio/mobile-xmf" />
+-            <type name="audio/mpeg" />
+-            <type name="audio/mpegurl" />
+-            <type name="audio/ogg" />
+-            <type name="audio/mp3" />
+-            <type name="audio/prs.sid" />
+-            <type name="audio/qcelp" />
+-            <type name="audio/x-aiff" />
+-            <type name="audio/x-gsm" />
+-            <type name="audio/x-matroska" />
+-            <type name="audio/x-mpegurl" />
+-            <type name="audio/x-ms-wma" />
+-            <type name="audio/x-ms-wax" />
+-            <type name="audio/x-pn-realaudio" />
+-            <type name="audio/x-realaudio" />
+-            <type name="audio/x-scpls" />
+-            <type name="audio/x-sd2" />
+-            <type name="audio/x-wav" />
+-            <!-- get from Music2 AndroidManifest.xml -->
+-            <type name="application/ogg" />
+-            <type name="application/x-ogg" />
+-            <type name="application/itunes" />
+-        </filter>
+-    </item>
+-</preferred-activities>
+diff --git a/etc/preferred-apps/google_go.xml b/etc/preferred-apps/google_go.xml
+deleted file mode 100644
+index 80c5160..0000000
+--- a/etc/preferred-apps/google_go.xml
++++ /dev/null
+@@ -1,68 +0,0 @@
+-<?xml version='1.0' encoding='utf-8' standalone='yes'?>
+-<preferred-activities>
+-    <item name="com.google.android.apps.photosgo/.home.HomeActivity">
+-        <filter>
+-            <action name="android.intent.action.MAIN" />
+-            <cat name="android.intent.category.APP_GALLERY" />
+-            <cat name="android.intent.category.DEFAULT" />
+-        </filter>
+-    </item>
+-    <item name="com.google.android.apps.photosgo/.oneup.ExternalOneUpActivity">
+-        <filter>
+-            <action name="android.intent.action.VIEW" />
+-            <cat name="android.intent.category.DEFAULT" />
+-            <!-- get from /libcore/luni/src/main/java/libcore/net/MimeUtils.java, because "image/*" "image/" "image" invalid -->
+-            <type name="image/bmp" />
+-            <type name="image/gif" />
+-            <type name="image/ico" />
+-            <type name="image/ief" />
+-            <type name="image/jpeg" />
+-            <type name="image/pcx" />
+-            <type name="image/png" />
+-            <type name="image/svg+xml" />
+-            <type name="image/tiff" />
+-            <type name="image/vnd.djvu" />
+-            <type name="image/vnd.wap.wbmp" />
+-            <type name="image/webp" />
+-            <type name="image/x-adobe-dng" />
+-            <type name="image/x-canon-cr2" />
+-            <type name="image/x-cmu-raster" />
+-            <type name="image/x-coreldraw" />
+-            <type name="image/x-coreldrawpattern" />
+-            <type name="image/x-coreldrawtemplate" />
+-            <type name="image/x-corelphotopaint" />
+-            <type name="image/x-fuji-raf" />
+-            <type name="image/x-icon" />
+-            <type name="image/x-jg" />
+-            <type name="image/x-jng" />
+-            <type name="image/x-ms-bmp" />
+-            <type name="image/x-nikon-nef" />
+-            <type name="image/x-nikon-nrw" />
+-            <type name="image/x-olympus-orf" />
+-            <type name="image/x-panasonic-rw2" />
+-            <type name="image/x-pentax-pef" />
+-            <type name="image/x-photoshop" />
+-            <type name="image/x-portable-anymap" />
+-            <type name="image/x-portable-bitmap" />
+-            <type name="image/x-portable-graymap" />
+-            <type name="image/x-portable-pixmap" />
+-            <type name="image/x-rgb" />
+-            <type name="image/x-samsung-srw" />
+-            <type name="image/x-sony-arw" />
+-            <type name="image/x-xbitmap" />
+-            <type name="image/x-xpixmap" />
+-            <type name="image/x-xwindowdump" />
+-            <!-- get from Photos AndroidManifest.xml -->
+-            <type name="video/3gpp" />
+-            <type name="video/3gpp" />
+-            <type name="video/3gpp2" />
+-            <type name="video/avi" />
+-            <type name="video/mp4" />
+-            <type name="video/mpeg" />
+-            <type name="video/mpeg4" />
+-            <type name="video/quicktime" />
+-            <type name="video/webm" />
+-            <type name="video/x-matroska" />
+-        </filter>
+-    </item>
+-</preferred-activities>
+diff --git a/etc/sysconfig/Android.bp b/etc/sysconfig/Android.bp
+deleted file mode 100644
+index 6466b88..0000000
+--- a/etc/sysconfig/Android.bp
++++ /dev/null
+@@ -1,62 +0,0 @@
+-prebuilt_etc {
+-    name: "sysconfig_eea_v1_search_chrome",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "eea_v1_search_chrome.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "sysconfig_eea_v2_search_chrome",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "eea_v2_search_chrome.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "sysconfig_eea_v1",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "eea_v1.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "sysconfig_google",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "google.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "sysconfig_google_fi",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "google_fi.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "sysconfig_wellbeing",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "wellbeing.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "sysconfig_d2d_cable_migration_feature",
+-    product_specific: true,
+-    sub_dir: "sysconfig",
+-    src: "d2d_cable_migration_feature.xml",
+-    filename_from_src: true,
+-}
+-
+-prebuilt_etc {
+-    name: "google_hiddenapi_package_allowlist",
+-    sub_dir: "sysconfig",
+-    src: "google-hiddenapi-package-allowlist.xml",
+-    filename_from_src: true,
+-}
+diff --git a/etc/sysconfig/d2d_cable_migration_feature.xml b/etc/sysconfig/d2d_cable_migration_feature.xml
+deleted file mode 100644
+index cbe323d..0000000
+--- a/etc/sysconfig/d2d_cable_migration_feature.xml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<config>
+-    <feature name="com.google.android.feature.D2D_CABLE_MIGRATION_FEATURE" />
+-</config>
+diff --git a/etc/sysconfig/eea_v1.xml b/etc/sysconfig/eea_v1.xml
+deleted file mode 100644
+index c39f035..0000000
+--- a/etc/sysconfig/eea_v1.xml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<config>
+-    <feature name="com.google.android.feature.EEA_DEVICE" />
+-</config>
+diff --git a/etc/sysconfig/eea_v1_search_chrome.xml b/etc/sysconfig/eea_v1_search_chrome.xml
+deleted file mode 100644
+index fbfc2f6..0000000
+--- a/etc/sysconfig/eea_v1_search_chrome.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<config>
+-    <feature name="com.google.android.feature.EEA_DEVICE" />
+-    <feature name="com.google.android.paid.search" />
+-    <feature name="com.google.android.paid.chrome" />
+-</config>
+diff --git a/etc/sysconfig/eea_v2_search_chrome.xml b/etc/sysconfig/eea_v2_search_chrome.xml
+deleted file mode 100644
+index 9fd4740..0000000
+--- a/etc/sysconfig/eea_v2_search_chrome.xml
++++ /dev/null
+@@ -1,7 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<config>
+-    <feature name="com.google.android.feature.EEA_DEVICE" />
+-    <feature name="com.google.android.feature.EEA_V2_DEVICE" />
+-    <feature name="com.google.android.paid.search" />
+-    <feature name="com.google.android.paid.chrome" />
+-</config>
+diff --git a/etc/sysconfig/google-hiddenapi-package-allowlist.xml b/etc/sysconfig/google-hiddenapi-package-allowlist.xml
+deleted file mode 100644
+index 130f7d1..0000000
+--- a/etc/sysconfig/google-hiddenapi-package-allowlist.xml
++++ /dev/null
+@@ -1,62 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!--
+-This XML file declares which platform apps that need to access internal APIs.
+--->
+-<config>
+-  <hidden-api-whitelisted-app package="com.android.apps.tag" />
+-  <hidden-api-whitelisted-app package="com.android.connectivity.metrics" />
+-  <hidden-api-whitelisted-app package="com.android.facelock" />
+-  <hidden-api-whitelisted-app package="com.android.google.gce.gceservice" />
+-  <hidden-api-whitelisted-app package="com.android.hotwordenrollment.okgoogle" />
+-  <hidden-api-whitelisted-app package="com.android.hotwordenrollment.tgoogle" />
+-  <hidden-api-whitelisted-app package="com.android.hotwordenrollment.xgoogle" />
+-  <hidden-api-whitelisted-app package="com.android.inputmethod.latin" />
+-  <hidden-api-whitelisted-app package="com.android.media.update" />
+-  <hidden-api-whitelisted-app package="com.android.netspeed" />
+-  <hidden-api-whitelisted-app package="com.android.onemedia" />
+-  <hidden-api-whitelisted-app package="com.android.pixellogger" />
+-  <hidden-api-whitelisted-app package="com.android.ramdump" />
+-  <hidden-api-whitelisted-app package="com.android.settingslib.robotests" />
+-  <hidden-api-whitelisted-app package="com.android.simappdialog" />
+-  <hidden-api-whitelisted-app package="com.android.statsd.dogfood" />
+-  <hidden-api-whitelisted-app package="com.android.statsd.loadtest" />
+-  <hidden-api-whitelisted-app package="com.android.systemui.shared" />
+-  <hidden-api-whitelisted-app package="com.android.test.power" />
+-  <hidden-api-whitelisted-app package="com.android.test.voiceenrollment" />
+-  <hidden-api-whitelisted-app package="com.android.tv.provision" />
+-  <hidden-api-whitelisted-app package="com.google.SSRestartDetector" />
+-  <hidden-api-whitelisted-app package="com.google.android.apps.nexuslauncher" />
+-  <hidden-api-whitelisted-app package="com.google.android.apps.wallpaper" />
+-  <hidden-api-whitelisted-app package="com.google.android.asdiv" />
+-  <hidden-api-whitelisted-app package="com.google.android.athome.globalkeyinterceptor" />
+-  <hidden-api-whitelisted-app package="com.google.android.carrier" />
+-  <hidden-api-whitelisted-app package="com.google.android.carriersetup" />
+-  <hidden-api-whitelisted-app package="com.google.android.connectivitymonitor" />
+-  <hidden-api-whitelisted-app package="com.google.android.edu.harnesssettings" />
+-  <hidden-api-whitelisted-app package="com.google.android.ext.services" />
+-  <hidden-api-whitelisted-app package="com.google.android.factoryota" />
+-  <hidden-api-whitelisted-app package="com.google.android.feedback" />
+-  <hidden-api-whitelisted-app package="com.google.android.gsf" />
+-  <hidden-api-whitelisted-app package="com.google.android.hardwareinfo" />
+-  <hidden-api-whitelisted-app package="com.google.android.hiddenmenu" />
+-  <hidden-api-whitelisted-app package="com.google.android.permissioncontroller" />
+-  <hidden-api-whitelisted-app package="com.google.android.partner.provisioning" />
+-  <hidden-api-whitelisted-app package="com.google.android.pixel.setupwizard" />
+-  <hidden-api-whitelisted-app package="com.google.android.preloaded_drawable_viewer" />
+-  <hidden-api-whitelisted-app package="com.google.android.printservice.recommendation" />
+-  <hidden-api-whitelisted-app package="com.google.android.sampledeviceowner" />
+-  <hidden-api-whitelisted-app package="com.google.android.apps.scone" />
+-  <hidden-api-whitelisted-app package="com.google.android.sdksetup" />
+-  <hidden-api-whitelisted-app package="com.google.android.setupwizard" />
+-  <hidden-api-whitelisted-app package="com.google.android.storagemanager" />
+-  <hidden-api-whitelisted-app package="com.google.android.tag" />
+-  <hidden-api-whitelisted-app package="com.google.android.tungsten.setupwraith" />
+-  <hidden-api-whitelisted-app package="com.google.android.vendorloggingservice" />
+-  <hidden-api-whitelisted-app package="com.google.android.volta" />
+-  <hidden-api-whitelisted-app package="com.google.android.wfcactivation" />
+-  <hidden-api-whitelisted-app package="com.google.mds" />
+-  <hidden-api-whitelisted-app package="com.google.modemservice" />
+-  <hidden-api-whitelisted-app package="com.htc.omadm.trigger" />
+-  <hidden-api-whitelisted-app package="com.qualcomm.qcrilmsgtunnel" />
+-  <hidden-api-whitelisted-app package="com.ustwo.lwp" />
+-</config>
+diff --git a/etc/sysconfig/google.xml b/etc/sysconfig/google.xml
+deleted file mode 100644
+index 74b7100..0000000
+--- a/etc/sysconfig/google.xml
++++ /dev/null
+@@ -1,69 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!-- These are configurations that must exist on all GMS devices. -->
+-<config>
+-    <!-- These are the standard packages that are white-listed to always have internet
+-         access while in power save mode, even if they aren't in the foreground. -->
+-
+-    <!-- GmsCore must always have network access for GCM and other things. -->
+-    <allow-in-power-save package="com.google.android.gms" />
+-    <allow-in-data-usage-save package="com.google.android.gms" />
+-    <allow-unthrottled-location package="com.google.android.gms" />
+-    <allow-ignore-location-settings package="com.google.android.gms" attributionTag="com.google.android.gms.thunderbird" />
+-    <allow-ignore-location-settings package="com.google.android.dialer" attributionTag="*" />
+-
+-    <!-- Turbo must not have App Standby restrictions in order to push new
+-         App Standby buckets to the platform periodically -->
+-    <allow-in-power-save-except-idle package="com.google.android.apps.turbo" />
+-
+-    <!-- Certain broadcasts must still go to legacy implicit receivers -->
+-    <allow-implicit-broadcast action="com.google.android.checkin.CHECKIN_COMPLETE" />
+-    <allow-implicit-broadcast action="com.google.gservices.intent.action.GSERVICES_CHANGED" />
+-    <allow-implicit-broadcast action="com.google.gservices.intent.action.GSERVICES_OVERRIDE" />
+-    <allow-implicit-broadcast action="com.google.android.c2dm.intent.RECEIVE" />
+-    <!-- TODO: This is a temporary workaround for allowing GmsCore to receive this broadcast.
+-         This can be removed once OneTimeInitializer functionality is moved to GmsCore. -->
+-    <allow-implicit-broadcast action="com.google.android.onetimeinitializer.ONE_TIME_INITIALIZED" />
+-
+-    <!-- Play Store likewise must have network access to support other applications. -->
+-    <allow-in-power-save-except-idle package="com.android.vending" />
+-
+-    <!-- If CarrierServices is installed, it must always have network access to
+-         reliably receive IMS messages. -->
+-    <allow-in-power-save package="com.google.android.ims" />
+-    <allow-in-data-usage-save package="com.google.android.ims" />
+-
+-    <!-- These Google applications all handle URLs to their websites by default -->
+-
+-    <!-- Apps below are required on all GMS devices -->
+-    <app-link package="com.android.vending" />
+-    <app-link package="com.google.android.gms" />
+-    <app-link package="com.google.android.apps.maps" />
+-    <app-link package="com.google.android.youtube" />
+-    <app-link package="com.google.android.apps.docs" />
+-    <app-link package="com.google.android.apps.photos" />
+-    <app-link package="com.google.android.apps.youtube.music" />
+-    <app-link package="com.google.android.googlequicksearchbox" />
+-
+-    <!-- Apps below are optional on GMS devices -->
+-    <app-link package="com.google.android.apps.docs.editors.sheets" />
+-    <app-link package="com.google.android.apps.docs.editors.slides" />
+-    <app-link package="com.google.android.apps.docs.editors.docs" />
+-    <app-link package="com.google.android.talk" />
+-    <app-link package="com.google.android.videos" />
+-    <app-link package="com.google.android.calendar" />
+-    <app-link package="com.google.android.apps.wallpaper" />
+-
+-    <!-- Whitelist of what components are permitted as backup data transports.  The
+-         'service' attribute here is a flattened ComponentName string. -->
+-    <backup-transport-whitelisted-service
+-        service="com.google.android.gms/.backup.BackupTransportService" />
+-    <backup-transport-whitelisted-service
+-        service="com.google.android.gms/.backup.component.D2dTransportService" />
+-
+-    <!-- Specify the explicit set of other applications whose app data directories are
+-        accessible by other applications. -->
+-    <app-data-isolation-whitelisted-app package="com.google.android.gms" />
+-
+-    <!-- Whitelist of packages that eligible for rollback -->
+-    <rollback-whitelisted-app package="com.android.vending" />
+-</config>
+diff --git a/etc/sysconfig/google_fi.xml b/etc/sysconfig/google_fi.xml
+deleted file mode 100644
+index 6656e34..0000000
+--- a/etc/sysconfig/google_fi.xml
++++ /dev/null
+@@ -1,25 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!-- These are configurations that should exist on Google Fi devices. -->
+-<config>
+-    <!--
+-       This is the canonical feature identifying devices which bundle Google Fi support. The
+-       Fi app and associated apps will be bundled (but may be disabled until a matching SIM
+-       is inserted).
+-    -->
+-    <feature name="com.google.android.feature.GOOGLE_FI_BUNDLED" />
+-
+-    <!-- Pre-installed carrier apps which should be disabled until a matching SIM is inserted. -->
+-    <disabled-until-used-preinstalled-carrier-app package="com.google.android.apps.tycho" />
+-
+-    <app-link package="com.google.android.apps.tycho" />
+-
+-    <!-- Stub for Fi to request bug reports, disabled until a Fi SIM is added.
+-         Included for all in-market devices receiving the R OTA as well as
+-         devices launching with R. -->
+-    <disabled-until-used-preinstalled-carrier-associated-app
+-        package="com.google.android.apps.nova.bugreportwrapper"
+-        carrierAppPackage="com.google.android.apps.tycho"
+-        addedInSdk="30" />
+-    <!-- Allow access to BugreportManager. -->
+-    <bugreport-whitelisted package="com.google.android.apps.nova.bugreportwrapper" />
+-</config>
+diff --git a/etc/sysconfig/google_go.xml b/etc/sysconfig/google_go.xml
+deleted file mode 100644
+index 57e40f5..0000000
+--- a/etc/sysconfig/google_go.xml
++++ /dev/null
+@@ -1,68 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!-- These are configurations that must exist on all GMS devices. -->
+-<config>
+-    <!-- These are the standard packages that are white-listed to always have internet
+-         access while in power save mode, even if they aren't in the foreground. -->
+-
+-    <!-- GmsCore must always have network access for GCM and other things. -->
+-    <allow-in-power-save package="com.google.android.gms" />
+-    <allow-in-data-usage-save package="com.google.android.gms" />
+-    <allow-unthrottled-location package="com.google.android.gms" />
+-    <allow-ignore-location-settings package="com.google.android.gms" attributionTag="com.google.android.gms.thunderbird" />
+-    <allow-ignore-location-settings package="com.google.android.dialer" attributionTag="*" />
+-
+-    <!-- Turbo must not have App Standby restrictions in order to push new
+-         App Standby buckets to the platform periodically -->
+-    <allow-in-power-save-except-idle package="com.google.android.apps.turbo" />
+-
+-    <!-- Certain broadcasts must still go to legacy implicit receivers -->
+-    <allow-implicit-broadcast action="com.google.android.checkin.CHECKIN_COMPLETE" />
+-    <allow-implicit-broadcast action="com.google.gservices.intent.action.GSERVICES_CHANGED" />
+-    <allow-implicit-broadcast action="com.google.gservices.intent.action.GSERVICES_OVERRIDE" />
+-    <allow-implicit-broadcast action="com.google.android.c2dm.intent.RECEIVE" />
+-    <!-- TODO: This is a temporary workaround for allowing GmsCore to receive this broadcast.
+-         This can be removed once OneTimeInitializer functionality is moved to GmsCore. -->
+-    <allow-implicit-broadcast action="com.google.android.onetimeinitializer.ONE_TIME_INITIALIZED" />
+-
+-    <!-- Play Store likewise must have network access to support other applications. -->
+-    <allow-in-power-save-except-idle package="com.android.vending" />
+-
+-    <!-- If CarrierServices is installed, it must always have network access to
+-         reliably receive IMS messages. -->
+-    <allow-in-power-save package="com.google.android.ims" />
+-    <allow-in-data-usage-save package="com.google.android.ims" />
+-
+-    <!-- These Google applications all handle URLs to their websites by default -->
+-
+-    <!-- Apps below are required on all GMS devices -->
+-    <app-link package="com.android.vending" />
+-    <app-link package="com.google.android.gms" />
+-    <app-link package="com.google.android.apps.mapslite" />
+-    <app-link package="com.google.android.youtube" />
+-    <app-link package="com.google.android.apps.docs" />
+-    <app-link package="com.google.android.apps.photosgo" />
+-    <app-link package="com.google.android.apps.youtube.music" />
+-
+-    <!-- Apps below are optional on GMS devices -->
+-    <app-link package="com.google.android.apps.docs.editors.sheets" />
+-    <app-link package="com.google.android.apps.docs.editors.slides" />
+-    <app-link package="com.google.android.apps.docs.editors.docs" />
+-    <app-link package="com.google.android.talk" />
+-    <app-link package="com.google.android.videos" />
+-    <app-link package="com.google.android.calendar" />
+-    <app-link package="com.google.android.apps.wallpaper" />
+-
+-    <!-- Whitelist of what components are permitted as backup data transports.  The
+-         'service' attribute here is a flattened ComponentName string. -->
+-    <backup-transport-whitelisted-service
+-        service="com.google.android.gms/.backup.BackupTransportService" />
+-    <backup-transport-whitelisted-service
+-        service="com.google.android.gms/.backup.component.D2dTransportService" />
+-
+-    <!-- Specify the explicit set of other applications whose app data directories are
+-        accessible by other applications. -->
+-    <app-data-isolation-whitelisted-app package="com.google.android.gms" />
+-
+-    <!-- Whitelist of packages that eligible for rollback -->
+-    <rollback-whitelisted-app package="com.android.vending" />
+-</config>
+diff --git a/etc/sysconfig/wellbeing.xml b/etc/sysconfig/wellbeing.xml
+deleted file mode 100644
+index 332da49..0000000
+--- a/etc/sysconfig/wellbeing.xml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<config>
+-    <feature name="com.google.android.feature.WELLBEING" />
+-</config>

@@ -1,0 +1,70 @@
+diff --git a/res/values/cr_arrays.xml b/res/values/cr_arrays.xml
+index 21741af..9f53b40 100644
+--- a/res/values/cr_arrays.xml
++++ b/res/values/cr_arrays.xml
+@@ -679,7 +679,6 @@
+         <item>6</item>
+         <item>7</item>
+     </string-array>
+-     (anywhere inside <resources>) -->
+ 
+     <string-array name="app_lock_relock_entries" translatable="false">
+         <item>Every time I open the app</item>
+diff --git a/src/com/crdroid/settings/fragments/misc/AppLock.java b/src/com/crdroid/settings/fragments/misc/AppLock.java
+index ae32727..c81faeb 100644
+--- a/src/com/crdroid/settings/fragments/misc/AppLock.java
++++ b/src/com/crdroid/settings/fragments/misc/AppLock.java
+@@ -35,7 +35,7 @@ import androidx.preference.SwitchPreference;
+ 
+ import com.android.internal.logging.nano.MetricsProto;
+ import com.android.settings.R;
+-import com.android.settings.SettingsActivity;
++import com.android.settings.core.SubSettingLauncher;
+ import com.android.settings.SettingsPreferenceFragment;
+ 
+ import java.util.ArrayList;
+@@ -173,11 +173,6 @@ public class AppLock extends SettingsPreferenceFragment implements
+         super.onDestroy();
+     }
+ 
+-    private void finishFragment() {
+-        if (getActivity() != null) {
+-            getActivity().getSupportFragmentManager().popBackStack();
+-        }
+-    }
+ 
+     private void loadAppList() {
+         final Context context = getContext();
+@@ -267,11 +262,11 @@ public class AppLock extends SettingsPreferenceFragment implements
+     @Override
+     public boolean onOptionsItemSelected(MenuItem item) {
+         if (item.getItemId() == MENU_SETTINGS) {
+-            if (getActivity() instanceof SettingsActivity) {
+-                ((SettingsActivity) getActivity()).startPreferencePanel(
+-                        AppLockSettings.class.getName(), null,
+-                        R.string.app_lock_settings_title, null, this, 0);
+-            }
++            new SubSettingLauncher(getContext())
++                    .setDestination(AppLockSettings.class.getName())
++                    .setTitleRes(R.string.app_lock_settings_title)
++                    .setSourceMetricsCategory(getMetricsCategory())
++                    .launch();
+             return true;
+         }
+         return super.onOptionsItemSelected(item);
+diff --git a/src/com/crdroid/settings/fragments/misc/AppLockSettings.java b/src/com/crdroid/settings/fragments/misc/AppLockSettings.java
+index de15972..1df83d9 100644
+--- a/src/com/crdroid/settings/fragments/misc/AppLockSettings.java
++++ b/src/com/crdroid/settings/fragments/misc/AppLockSettings.java
+@@ -168,11 +168,6 @@ public class AppLockSettings extends SettingsPreferenceFragment implements
+                         .show());
+     }
+ 
+-    private void finishFragment() {
+-        if (getActivity() != null) {
+-            getActivity().getSupportFragmentManager().popBackStack();
+-        }
+-    }
+ 
+     @Override
+     public int getMetricsCategory() {

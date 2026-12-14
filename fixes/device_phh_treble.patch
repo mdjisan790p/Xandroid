@@ -1,0 +1,12 @@
+diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
+index 999ff97..6a4f0e3 100644
+--- a/sepolicy/file_contexts
++++ b/sepolicy/file_contexts
+@@ -8,7 +8,6 @@
+ /system/bin/xiaomi-touch u:object_r:phhsu_exec:s0
+ 
+ #/system/bin/fsck\.exfat                 u:object_r:fsck_exec:s0
+-/system/bin/fsck\.ntfs                  u:object_r:fsck_exec:s0
+ 
+ /bt_firmware(/.*)?      u:object_r:bt_firmware_file:s0
+ 

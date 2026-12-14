@@ -1,0 +1,59 @@
+diff --git a/src/com/android/providers/downloads/DownloadStorageProvider.java b/src/com/android/providers/downloads/DownloadStorageProvider.java
+index 389b1af..3fe8c23 100644
+--- a/src/com/android/providers/downloads/DownloadStorageProvider.java
++++ b/src/com/android/providers/downloads/DownloadStorageProvider.java
+@@ -323,14 +323,16 @@ public class DownloadStorageProvider extends FileSystemProvider {
+     }
+ 
+     @Override
+-    protected Cursor queryChildDocuments(String documentId, String[] projection, String sortOrder,
+-            boolean includeHidden) throws FileNotFoundException {
++    public Cursor queryChildDocuments(String documentId, String[] projection, String sortOrder) throws FileNotFoundException {
++        // Android 12.1 FileSystemProvider has no includeHidden variant; normal
++        // (non-manage) listing excludes pending/hidden downloads.
++        final boolean includeHidden = false;
+         // Delegate to real provider
+         final long token = Binder.clearCallingIdentity();
+         Cursor cursor = null;
+         try {
+             if (RawDocumentsHelper.isRawDocId(documentId)) {
+-                return super.queryChildDocuments(documentId, projection, sortOrder, includeHidden);
++                return super.queryChildDocuments(documentId, projection, sortOrder);
+             }
+ 
+             final DownloadsCursor result = new DownloadsCursor(projection,
+@@ -485,19 +487,12 @@ public class DownloadStorageProvider extends FileSystemProvider {
+      * hidden.
+      */
+     @Override
+-    protected boolean shouldHideDocument(@NonNull String documentId) {
+-        if (RawDocumentsHelper.isRawDocId(documentId)) {
+-            try {
+-                File requestedFile = new File(RawDocumentsHelper.getAbsoluteFilePath(documentId));
+-                File canonicalFile = requestedFile.getCanonicalFile();
+-                return isRestrictedPath(canonicalFile);
+-            } catch (Exception e) {
+-                Log.w(TAG, "shouldHideDocument Failed to resolve canonical path for " + documentId,
+-                        e);
+-                return true;
+-            }
++    protected boolean shouldHide(@NonNull java.io.File file) {
++        try {
++            return isRestrictedPath(file.getCanonicalFile());
++        } catch (Exception e) {
++            return true;
+         }
+-        return false;
+     }
+ 
+     /**
+@@ -512,8 +507,7 @@ public class DownloadStorageProvider extends FileSystemProvider {
+      * @see Document#FLAG_DIR_BLOCKS_OPEN_DOCUMENT_TREE
+      */
+     @Override
+-    protected boolean shouldBlockDirectoryFromTree(@NonNull String documentId)
+-            throws FileNotFoundException {
++    protected boolean shouldBlockFromTree(@NonNull String documentId) {
+         if (RawDocumentsHelper.isRawDocId(documentId)) {
+             final File dir;
+             try {

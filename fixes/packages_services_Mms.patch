@@ -1,0 +1,58 @@
+diff --git a/src/com/android/mms/service/MmsService.java b/src/com/android/mms/service/MmsService.java
+index 559b41d..e04dab2 100644
+--- a/src/com/android/mms/service/MmsService.java
++++ b/src/com/android/mms/service/MmsService.java
+@@ -193,10 +193,11 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
+ 
+     private IMms.Stub mStub = new IMms.Stub() {
+         @Override
+-        public void sendMessage(int subId, int callingUser, String callingPkg,
++        public void sendMessage(int subId, String callingPkg,
+                 Uri contentUri, String locationUrl, Bundle configOverrides,
+                 PendingIntent sentIntent, long messageId) {
+             LogUtil.d("sendMessage " + formatCrossStackMessageId(messageId));
++            final int callingUser = UserHandle.myUserId();
+             enforceSystemUid();
+ 
+             // Make sure the subId is correct
+@@ -247,7 +248,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
+         }
+ 
+         @Override
+-        public void downloadMessage(int subId, int callingUser, String callingPkg,
++        public void downloadMessage(int subId, String callingPkg,
+                 String locationUrl, Uri contentUri, Bundle configOverrides,
+                 PendingIntent downloadedIntent, long messageId) {
+             // If the subId is no longer active it could be caused by an MVNO using multiple
+@@ -255,6 +256,7 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
+             // TODO: Fail fast when downloading will fail (i.e. SIM swapped)
+             LogUtil.d("downloadMessage: " + MmsHttpClient.redactUrlForNonVerbose(locationUrl) +
+                     ", " + formatCrossStackMessageId(messageId));
++            final int callingUser = UserHandle.myUserId();
+ 
+             enforceSystemUid();
+ 
+@@ -361,9 +363,10 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
+         }
+ 
+         @Override
+-        public Uri importMultimediaMessage(int callingUser, String callingPkg,
++        public Uri importMultimediaMessage(String callingPkg,
+                 Uri contentUri, String messageId, long timestampSecs, boolean seen, boolean read) {
+             LogUtil.d("importMultimediaMessage");
++            final int callingUser = UserHandle.myUserId();
+             enforceSystemUid();
+             return importMms(contentUri, messageId, timestampSecs, seen,
+                 read, callingUser, callingPkg);
+@@ -456,9 +459,9 @@ public class MmsService extends Service implements MmsRequest.RequestManager {
+         }
+ 
+         @Override
+-        public Uri addMultimediaMessageDraft(int callingUser,
+-                String callingPkg, Uri contentUri) throws RemoteException {
++        public Uri addMultimediaMessageDraft(String callingPkg, Uri contentUri) throws RemoteException {
+             LogUtil.d("addMultimediaMessageDraft");
++            final int callingUser = UserHandle.myUserId();
+             enforceSystemUid();
+             return addMmsDraft(contentUri, callingUser, callingPkg);
+         }
