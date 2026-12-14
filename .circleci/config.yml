@@ -7,12 +7,13 @@ jobs:
     steps:
       - restore_cache:
           keys:
-            - out-v1
+            - ccache-v1-
       - run:
           name: Setup + sync + build
           no_output_timeout: 55m
           command: |
             set -x
+            START=$(date +%s)
             export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
             df -h; free -h; nproc
             sudo fallocate -l 16G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile; free -h
@@ -43,18 +44,19 @@ jobs:
             grep -rl apns-conf vendor/lineage/config/ | xargs -r sed -i '/apns-conf/d' || true
             grep -rl 'google.xml' vendor/lineage/config/ | xargs -r sed -i '/google.xml/d' || true
             sed -i '/health_charging_control_defaults/d' hardware/lineage/interfaces/health/aidl/default/Android.bp
-            export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G CCACHE_EXEC=$(which ccache)
+            export USE_CCACHE=1 CCACHE_DIR=$HOME/ccache CCACHE_MAXSIZE=20G CCACHE_COMPRESS=1 CCACHE_EXEC=$(which ccache)
             source build/envsetup.sh
             lunch treble_arm64_bvN-userdebug
-            timeout 2700 build/soong/soong_ui.bash --make-mode -j4 systemimage || true
+            LEFT=$(( 3100 - ($(date +%s) - START) ))
+            timeout $LEFT build/soong/soong_ui.bash --make-mode -j4 systemimage || true
             ccache -s || true
             ls out/target/product/*/system.img
             mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img && ls -lh /tmp/out
       - save_cache:
           when: always
-          key: out-v1-{{ epoch }}
+          key: ccache-v1-{{ epoch }}
           paths:
-            - ~/xandroid/out
+            - ~/ccache
       - store_artifacts:
           path: /tmp/out
 workflows:
