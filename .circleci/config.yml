@@ -46,7 +46,7 @@ jobs:
             export USE_CCACHE=1 CCACHE_DIR=~/ccache CCACHE_MAXSIZE=10G CCACHE_EXEC=$(which ccache)
             source build/envsetup.sh
             lunch treble_arm64_bvN-userdebug
-            timeout 2700 make -j4 systemimage || true
+            timeout 2700 build/soong/soong_ui.bash --make-mode -j4 systemimage || true
             ccache -s || true
             ls out/target/product/*/system.img
             mkdir -p /tmp/out && cp out/target/product/*/system.img /tmp/out/Xandroid-12.1-arm64_ab.img && ls -lh /tmp/out
