@@ -1,0 +1,1750 @@
+lStorageProvider extends FileSystemProvider {
+         return queryChildDocumentsShowAll(parentDocId, projection, sortOrder);
+     }
+ 
++    /**
++     * Mark {@code Android/data/}, {@code Android/obb/} and {@code Android/sandbox/} on the
++     * integrated shared ("external") storage along with all their content and subdirectories as
++     * hidden. Adapted to crDroid 12.1, whose FileSystemProvider has no shouldHideDocument hook:
++     * wired in through the existing shouldHide(File) override below.
++     */
++    protected boolean shouldHideDocument(@NonNull String documentId) {
++        // Don't need to hide anything on USB drives.
++        if (isOnRemovableUsbStorage(documentId)) {
++            return false;
++        }
++
++        try {
++            final RootInfo root = getRootFromDocId(documentId);
++            final String canonicalPath = getPathFromDocId(documentId);
++            return isRestrictedPath(root.rootId, canonicalPath);
++        } catch (Exception e) {
++            return true;
++        }
++    }
++
++    @Override
++    protected boolean shouldHide(@NonNull File file) {
++        try {
++            return shouldHideDocument(getDocIdForFile(file));
++        } catch (Exception e) {
++            return super.shouldHide(file);
++        }
++    }
++
++    private boolean isOnRemovableUsbStorage(@NonNull String documentId) {
++        final RootInfo rootInfo;
++        try {
++            rootInfo = getRootFromDocId(documentId);
++        } catch (FileNotFoundException e) {
++            Log.e(TAG, "Failed to determine rootInfo for docId");
++            return false;
++        }
++        return (rootInfo.flags & Root.FLAG_REMOVABLE_USB) != 0;
++    }
++
++    /**
++     * Based on the given root id and path, we restrict path access if file is Android/data or
++     * Android/obb or Android/sandbox or one of their subdirectories.
++     *
++     * @param canonicalPath of the file
++     * @return true if path is restricted
++     */
++    private boolean isRestrictedPath(String rootId, String canonicalPath) {
++        if (rootId == null || canonicalPath == null) {
++            return true;
++        }
++
++        final String rootPath;
++        if (rootId.equalsIgnoreCase(ROOT_ID_PRIMARY_EMULATED)) {
++            // Creates "/storage/emulated/<user-id>"
++            rootPath = PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId();
++        } else {
++            // Creates "/storage/<volume-uuid>"
++            rootPath = STORAGE_PATH + rootId;
++        }
++        List<java.nio.file.Path> restrictedPathList = Arrays.asList(
++                Paths.get(rootPath, "Android", "data"),
++                Paths.get(rootPath, "Android", "obb"),
++                Paths.get(rootPath, "Android", "sandbox"));
++        // We need to identify restricted parent paths which actually exist on the device
++        List<java.nio.file.Path> validRestrictedPathsToCheck = restrictedPathList.stream().filter(
++                Files::exists).collect(Collectors.toList());
++
++        boolean isRestricted = false;
++        java.nio.file.Path filePathToCheck = Paths.get(rootPath, canonicalPath);
++        try {
++            while (filePathToCheck != null) {
++                for (java.nio.file.Path restrictedPath : validRestrictedPathsToCheck) {
++                    if (Files.isSameFile(restrictedPath, filePathToCheck)) {
++                        isRestricted = true;
++                        Log.v(TAG, "Restricting access for path: " + filePathToCheck);
++                        break;
++                    }
++                }
++                if (isRestricted) {
++                    break;
++                }
++
++                filePathToCheck = filePathToCheck.getParent();
++            }
++        } catch (Exception e) {
++            Log.w(TAG, "Error in checking file equality check.", e);
++            isRestricted = true;
++        }
++
++        return isRestricted;
++    }
++
++
+     /**
+      * Check that the directory is the root of storage or blocked file from tree.
+      *
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/UninstallerActivity.java b/packages/PackageInstaller/src/com/android/packageinstaller/UninstallerActivity.java
+old mode 100755
+new mode 100644
+index 0198168f9fda..f487bfbd28c7
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/UninstallerActivity.java
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/UninstallerActivity.java
+@@ -51,6 +51,7 @@ import android.net.Uri;
+ import android.os.Build;
+ import android.os.Bundle;
+ import android.os.IBinder;
++import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.UserHandle;
+@@ -63,8 +64,6 @@ import com.android.packageinstaller.television.ErrorFragment;
+ import com.android.packageinstaller.television.UninstallAlertFragment;
+ import com.android.packageinstaller.television.UninstallAppProgress;
+ 
+-import java.util.List;
+-
+ /*
+  * This activity presents UI to uninstall an application. Usually launched with intent
+  * Intent.ACTION_UNINSTALL_PKG_COMMAND and attribute
+@@ -172,13 +171,16 @@ public class UninstallerActivity extends Activity {
+         if (mDialogInfo.user == null) {
+             mDialogInfo.user = android.os.Process.myUserHandle();
+         } else {
+-            UserManager userManager = (UserManager) getSystemService(Context.USER_SERVICE);
+-            List<UserHandle> profiles = userManager.getUserProfiles();
+-            if (!profiles.contains(mDialogInfo.user)) {
+-                Log.e(TAG, "User " + android.os.Process.myUserHandle() + " can't request uninstall "
+-                        + "for user " + mDialogInfo.user);
+-                showUserIsNotAllowed();
+-                return;
++            if (!mDialogInfo.user.equals(Process.myUserHandle())) {
++                UserManager userManager = getBaseContext().getSystemService(UserManager.class);
++                final boolean isCurrentUserProfileOwner = Process.myUserHandle().equals(
++                        userManager.getProfileParent(mDialogInfo.user));
++                if (!isCurrentUserProfileOwner) {
++                    Log.e(TAG, "User " + Process.myUserHandle() + " can't request uninstall "
++                            + "for user " + mDialogInfo.user);
++                    showUserIsNotAllowed();
++                    return;
++                }
+             }
+         }
+ 
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/ServiceListing.java b/packages/SettingsLib/src/com/android/settingslib/applications/ServiceListing.java
+index c8bcabff1094..261c722e517c 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/ServiceListing.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/ServiceListing.java
+@@ -138,23 +138,37 @@ public class ServiceListing {
+         }
+ 
+         final PackageManager pmWrapper = mContext.getPackageManager();
++        // Add requesting apps, with full validation
+         List<ResolveInfo> installedServices = pmWrapper.queryIntentServicesAsUser(
+                 new Intent(mIntentAction), flags, user);
+         for (ResolveInfo resolveInfo : installedServices) {
+             ServiceInfo info = resolveInfo.serviceInfo;
+ 
+-            if (!mPermission.equals(info.permission)) {
+-                Slog.w(mTag, "Skipping " + mNoun + " service "
+-                        + info.packageName + "/" + info.name
+-                        + ": it does not require the permission "
+-                        + mPermission);
+-                continue;
++            if (!mEnabledServices.contains(info.getComponentName())) {
++                if (!mPermission.equals(info.permission)) {
++                    Slog.w(mTag, "Skipping " + mNoun + " service "
++                            + info.packageName + "/" + info.name
++                            + ": it does not require the permission "
++                            + mPermission);
++                    continue;
++                }
++                if (mValidator != null && !mValidator.test(info)) {
++                    continue;
++                }
++                mServices.add(info);
+             }
+-            if (mValidator != null && !mValidator.test(info)) {
+-                continue;
++        }
++
++        // Add all apps with access, in case prior approval was granted without full validation
++        for (ComponentName cn : mEnabledServices) {
++            List<ResolveInfo> enabledServices = pmWrapper.queryIntentServicesAsUser(
++                    new Intent().setComponent(cn), flags, user);
++            for (ResolveInfo resolveInfo : enabledServices) {
++                ServiceInfo info = resolveInfo.serviceInfo;
++                mServices.add(info);
+             }
+-            mServices.add(info);
+         }
++
+         for (Callback callback : mCallbacks) {
+             callback.onServicesReloaded(mServices);
+         }
+diff --git a/packages/SettingsLib/src/com/android/settingslib/dream/DreamBackend.java b/packages/SettingsLib/src/com/android/settingslib/dream/DreamBackend.java
+index ab7b54d98285..beadd821957b 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/dream/DreamBackend.java
++++ b/packages/SettingsLib/src/com/android/settingslib/dream/DreamBackend.java
+@@ -351,7 +351,17 @@ public class DreamBackend {
+         if (cn != null && cn.indexOf('/') < 0) {
+             cn = resolveInfo.serviceInfo.packageName + "/" + cn;
+         }
+-        return cn == null ? null : ComponentName.unflattenFromString(cn);
++        // Ensure that the component is from the same package as the dream service. If not,
++        // treat the component as invalid and return null instead.
++        final ComponentName result = cn != null ? ComponentName.unflattenFromString(cn) : null;
++        if (result != null
++                && !result.getPackageName().equals(resolveInfo.serviceInfo.packageName)) {
++            Log.w(TAG,
++                    "Inconsistent package name in component: " + result.getPackageName()
++                            + ", should be: " + resolveInfo.serviceInfo.packageName);
++            return null;
++        }
++        return result;
+     }
+ 
+     private static void logd(String msg, Object... args) {
+diff --git a/packages/SettingsLib/src/com/android/settingslib/users/EditUserPhotoController.java b/packages/SettingsLib/src/com/android/settingslib/users/EditUserPhotoController.java
+index 0c6cd048619c..1c3dea71ad45 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/users/EditUserPhotoController.java
++++ b/packages/SettingsLib/src/com/android/settingslib/users/EditUserPhotoController.java
+@@ -18,6 +18,7 @@ package com.android.settingslib.users;
+ 
+ import android.app.Activity;
+ import android.content.ClipData;
++import android.content.ContentProvider;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -140,6 +141,12 @@ public class EditUserPhotoController {
+             return false;
+         }
+ 
++        final int currentUserId = UserHandle.myUserId();
++        if (currentUserId != ContentProvider.getUserIdFromUri(pictureUri, currentUserId)) {
++            Log.e(TAG, "Invalid pictureUri: " + pictureUri);
++            return false;
++        }
++
+         switch (requestCode) {
+             case REQUEST_CODE_CROP_PHOTO:
+                 onPhotoCropped(pictureUri);
+diff --git a/packages/SettingsLib/tests/robotests/src/com/android/settingslib/applications/ServiceListingTest.java b/packages/SettingsLib/tests/robotests/src/com/android/settingslib/applications/ServiceListingTest.java
+index 7ff0988c494d..feef559dfe26 100644
+--- a/packages/SettingsLib/tests/robotests/src/com/android/settingslib/applications/ServiceListingTest.java
++++ b/packages/SettingsLib/tests/robotests/src/com/android/settingslib/applications/ServiceListingTest.java
+@@ -21,6 +21,7 @@ import static com.google.common.truth.Truth.assertThat;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyInt;
+ import static org.mockito.ArgumentMatchers.anyList;
++import static org.mockito.ArgumentMatchers.argThat;
+ import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.times;
+@@ -29,6 +30,7 @@ import static org.mockito.Mockito.when;
+ 
+ import android.content.ComponentName;
+ import android.content.Context;
++import android.content.Intent;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ResolveInfo;
+ import android.content.pm.ServiceInfo;
+@@ -42,6 +44,7 @@ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ import org.mockito.ArgumentCaptor;
++import org.mockito.ArgumentMatcher;
+ import org.robolectric.RobolectricTestRunner;
+ import org.robolectric.RuntimeEnvironment;
+ 
+@@ -72,19 +75,26 @@ public class ServiceListingTest {
+                 .build();
+     }
+ 
++    private ArgumentMatcher<Intent> filterEquals(Intent intent) {
++        return (test) -> {
++            return intent.filterEquals(test);
++        };
++    }
++
+     @Test
+     public void testValidator() {
+         ServiceInfo s1 = new ServiceInfo();
+         s1.permission = "testPermission";
+         s1.packageName = "pkg";
++        s1.name = "Service1";
+         ServiceInfo s2 = new ServiceInfo();
+         s2.permission = "testPermission";
+         s2.packageName = "pkg2";
++        s2.name = "service2";
+         ResolveInfo r1 = new ResolveInfo();
+         r1.serviceInfo = s1;
+         ResolveInfo r2 = new ResolveInfo();
+         r2.serviceInfo = s2;
+-
+         when(mPm.queryIntentServicesAsUser(any(), anyInt(), anyInt())).thenReturn(
+                 ImmutableList.of(r1, r2));
+ 
+@@ -118,9 +128,11 @@ public class ServiceListingTest {
+         ServiceInfo s1 = new ServiceInfo();
+         s1.permission = "testPermission";
+         s1.packageName = "pkg";
++        s1.name = "Service1";
+         ServiceInfo s2 = new ServiceInfo();
+         s2.permission = "testPermission";
+         s2.packageName = "pkg2";
++        s2.name = "service2";
+         ResolveInfo r1 = new ResolveInfo();
+         r1.serviceInfo = s1;
+         ResolveInfo r2 = new ResolveInfo();
+@@ -193,4 +205,56 @@ public class ServiceListingTest {
+         assertThat(Settings.Secure.getString(RuntimeEnvironment.application.getContentResolver(),
+                 TEST_SETTING)).contains(testComponent2.flattenToString());
+     }
++
++    @Test
++    public void testHasPermissionWithoutMeetingCurrentRegs() {
++        ServiceInfo s1 = new ServiceInfo();
++        s1.permission = "testPermission";
++        s1.packageName = "pkg";
++        s1.name = "Service1";
++        ServiceInfo s2 = new ServiceInfo();
++        s2.permission = "testPermission";
++        s2.packageName = "pkg2";
++        s2.name = "service2";
++        ResolveInfo r1 = new ResolveInfo();
++        r1.serviceInfo = s1;
++        ResolveInfo r2 = new ResolveInfo();
++        r2.serviceInfo = s2;
++
++        ComponentName approvedComponent = new ComponentName(s2.packageName, s2.name);
++
++        Settings.Secure.putString(
++                mContext.getContentResolver(), TEST_SETTING, approvedComponent.flattenToString());
++
++        when(mPm.queryIntentServicesAsUser(argThat(
++                filterEquals(new Intent(TEST_INTENT))), anyInt(), anyInt()))
++                .thenReturn(ImmutableList.of(r1));
++        when(mPm.queryIntentServicesAsUser(argThat(
++                filterEquals(new Intent().setComponent(approvedComponent))),
++                anyInt(), anyInt()))
++                .thenReturn(ImmutableList.of(r2));
++
++        mServiceListing = new ServiceListing.Builder(mContext)
++                .setTag("testTag")
++                .setSetting(TEST_SETTING)
++                .setNoun("testNoun")
++                .setIntentAction(TEST_INTENT)
++                .setValidator(info -> {
++                    if (info.packageName.equals("pkg")) {
++                        return true;
++                    }
++                    return false;
++                })
++                .setPermission("testPermission")
++                .build();
++        ServiceListing.Callback callback = mock(ServiceListing.Callback.class);
++        mServiceListing.addCallback(callback);
++        mServiceListing.reload();
++
++        verify(mPm, times(2)).queryIntentServicesAsUser(any(), anyInt(), anyInt());
++        ArgumentCaptor<List<ServiceInfo>> captor = ArgumentCaptor.forClass(List.class);
++        verify(callback, times(1)).onServicesReloaded(captor.capture());
++
++        assertThat(captor.getValue()).containsExactlyElementsIn(ImmutableList.of(s2, s1));
++    }
+ }
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index b5dd27b6f817..9f34de318564 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -1919,7 +1919,7 @@ public class SettingsProvider extends ContentProvider {
+             cacheName = Settings.System.ALARM_ALERT_CACHE;
+         }
+         if (cacheName != null) {
+-            if (!isValidAudioUri(name, value)) {
++            if (!isValidMediaUri(name, value)) {
+                 return false;
+             }
+             final File cacheFile = new File(
+@@ -1954,7 +1954,7 @@ public class SettingsProvider extends ContentProvider {
+         }
+     }
+ 
+-    private boolean isValidAudioUri(String name, String uri) {
++    private boolean isValidMediaUri(String name, String uri) {
+         if (uri != null) {
+             Uri audioUri = Uri.parse(uri);
+             if (Settings.AUTHORITY.equals(
+@@ -1972,10 +1972,13 @@ public class SettingsProvider extends ContentProvider {
+                 return false;
+             }
+             if (!(mimeType.startsWith("audio/") || mimeType.equals("application/ogg")
+-                    || mimeType.equals("application/x-flac"))) {
++                    || mimeType.equals("application/x-flac")
++                    // also check for video ringtones
++                    || mimeType.startsWith("video/") || mimeType.equals("application/mp4"))) {
+                 Slog.e(LOG_TAG,
+                         "mutateSystemSetting for setting: " + name + " URI: " + audioUri
+-                        + " ignored: associated mimeType: " + mimeType + " is not an audio type");
++                        + " ignored: associated MIME type: " + mimeType
++                        + " is not a recognized audio or video type");
+                 return false;
+             }
+         }
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index eec14bb564b1..f366354f2c06 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -29,6 +29,8 @@
+         android:required="true" />
+ 
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
++    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
++    <uses-permission android:name="android.permission.FLASHLIGHT" />
+ 
+     <!-- Used to read wallpaper -->
+     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+@@ -115,6 +117,7 @@
+ 
+     <!-- WindowManager -->
+     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
++    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+     <uses-permission android:name="android.permission.MANAGE_APP_TOKENS" />
+@@ -944,5 +947,11 @@
+                 <action android:name="android.net.wifi.intent.TIMEOUT" />
+             </intent-filter>
+         </receiver>
++            <!-- Exported so Settings (Extra features) can start/stop it; gated by
++             WRITE_SECURE_SETTINGS, which only Settings/SystemUI hold. The
++             service itself re-checks xandroid_afa_overlay before showing. -->
++        <service android:name="com.android.systemui.AFAOverlayService"
++            android:exported="true"
++            android:permission="android.permission.WRITE_SECURE_SETTINGS" />
+     </application>
+ </manifest>
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/QuickAccessWalletTileTest.java b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/QuickAccessWalletTileTest.java
+new file mode 100644
+index 000000000000..03c1f92aad4c
+--- /dev/null
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/QuickAccessWalletTileTest.java
+@@ -0,0 +1,545 @@
++/*
++ * Copyright (C) 2021 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.qs.tiles;
++
++import static android.content.pm.PackageManager.FEATURE_NFC_HOST_CARD_EMULATION;
++import static android.provider.Settings.Secure.NFC_PAYMENT_DEFAULT_COMPONENT;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import static junit.framework.TestCase.assertEquals;
++import static junit.framework.TestCase.assertFalse;
++import static junit.framework.TestCase.assertNotNull;
++import static junit.framework.TestCase.assertNull;
++import static junit.framework.TestCase.assertTrue;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.doNothing;
++import static org.mockito.Mockito.spy;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.verifyNoMoreInteractions;
++import static org.mockito.Mockito.when;
++
++import android.app.PendingIntent;
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.graphics.Bitmap;
++import android.graphics.drawable.Drawable;
++import android.graphics.drawable.Icon;
++import android.os.Handler;
++import android.os.UserHandle;
++import android.service.quickaccesswallet.GetWalletCardsError;
++import android.service.quickaccesswallet.GetWalletCardsResponse;
++import android.service.quickaccesswallet.QuickAccessWalletClient;
++import android.service.quickaccesswallet.QuickAccessWalletService;
++import android.service.quickaccesswallet.WalletCard;
++import android.service.quicksettings.Tile;
++import android.testing.TestableLooper;
++
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import androidx.test.filters.SmallTest;
++
++import com.android.internal.logging.MetricsLogger;
++import com.android.systemui.SysuiTestCase;
++import com.android.systemui.classifier.FalsingManagerFake;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.plugins.qs.QSTile;
++import com.android.systemui.plugins.statusbar.StatusBarStateController;
++import com.android.systemui.qs.QSHost;
++import com.android.systemui.qs.QsEventLogger;
++import com.android.systemui.qs.logging.QSLogger;
++import com.android.systemui.qs.tileimpl.QSTileImpl;
++import com.android.systemui.res.R;
++import com.android.systemui.statusbar.policy.KeyguardStateController;
++import com.android.systemui.util.settings.SecureSettings;
++import com.android.systemui.wallet.controller.QuickAccessWalletController;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.mockito.ArgumentCaptor;
++import org.mockito.Captor;
++import org.mockito.Mock;
++import org.mockito.MockitoAnnotations;
++
++import java.util.Collections;
++
++@RunWith(AndroidJUnit4.class)
++@TestableLooper.RunWithLooper(setAsMainLooper = true)
++@SmallTest
++public class QuickAccessWalletTileTest extends SysuiTestCase {
++
++    private static final String CARD_ID = "card_id";
++    private static final String LABEL = "QAW";
++    private static final String CARD_DESCRIPTION = "•••• 1234";
++    private static final Icon CARD_IMAGE =
++            Icon.createWithBitmap(Bitmap.createBitmap(70, 50, Bitmap.Config.ARGB_8888));
++    private static final Icon INVALID_CARD_IMAGE =
++            Icon.createWithContentUri("content://media/external/images/media");
++    private static final int PRIMARY_USER_ID = 0;
++    private static final int SECONDARY_USER_ID = 10;
++
++    private final Drawable mTileIcon = mContext.getDrawable(R.drawable.ic_qs_wallet);
++    private final Intent mWalletIntent = new Intent(QuickAccessWalletService.ACTION_VIEW_WALLET)
++            .setComponent(new ComponentName(mContext.getPackageName(), "WalletActivity"));
++
++    @Mock
++    private QSHost mHost;
++    @Mock
++    private MetricsLogger mMetricsLogger;
++    @Mock
++    private StatusBarStateController mStatusBarStateController;
++    @Mock
++    private ActivityStarter mActivityStarter;
++    @Mock
++    private QSLogger mQSLogger;
++    @Mock
++    private QsEventLogger mUiEventLogger;
++    @Mock
++    private QuickAccessWalletClient mQuickAccessWalletClient;
++    @Mock
++    private KeyguardStateController mKeyguardStateController;
++    @Mock
++    private PackageManager mPackageManager;
++    @Mock
++    private SecureSettings mSecureSettings;
++    @Mock
++    private QuickAccessWalletController mController;
++    @Mock
++    private Icon mCardImage;
++    @Captor
++    ArgumentCaptor<QuickAccessWalletClient.OnWalletCardsRetrievedCallback> mCallbackCaptor;
++
++    private Context mSpiedContext;
++    private TestableLooper mTestableLooper;
++    private QuickAccessWalletTile mTile;
++
++    @Before
++    public void setUp() throws Exception {
++        MockitoAnnotations.initMocks(this);
++
++        mTestableLooper = TestableLooper.get(this);
++        mSpiedContext = spy(mContext);
++
++        doNothing().when(mSpiedContext).startActivity(any(Intent.class));
++        when(mHost.getContext()).thenReturn(mSpiedContext);
++        when(mQuickAccessWalletClient.getServiceLabel()).thenReturn(LABEL);
++        when(mQuickAccessWalletClient.getTileIcon()).thenReturn(mTileIcon);
++        when(mQuickAccessWalletClient.isWalletFeatureAvailable()).thenReturn(true);
++        when(mQuickAccessWalletClient.isWalletServiceAvailable()).thenReturn(true);
++        when(mQuickAccessWalletClient.isWalletFeatureAvailableWhenDeviceLocked()).thenReturn(true);
++        when(mController.getWalletClient()).thenReturn(mQuickAccessWalletClient);
++        when(mCardImage.getType()).thenReturn(Icon.TYPE_URI);
++        when(mCardImage.loadDrawableAsUser(any(), eq(SECONDARY_USER_ID))).thenReturn(null);
++
++        mTile = new QuickAccessWalletTile(
++                mHost,
++                mUiEventLogger,
++                mTestableLooper.getLooper(),
++                new Handler(mTestableLooper.getLooper()),
++                new FalsingManagerFake(),
++                mMetricsLogger,
++                mStatusBarStateController,
++                mActivityStarter,
++                mQSLogger,
++                mKeyguardStateController,
++                mPackageManager,
++                mSecureSettings,
++                mController);
++
++        mTile.initialize();
++        mTestableLooper.processAllMessages();
++    }
++
++    @After
++    public void tearDown() {
++        mTile.destroy();
++        mTestableLooper.processAllMessages();
++    }
++
++    @Test
++    public void testNewTile() {
++        assertFalse(mTile.newTileState().handlesLongClick);
++    }
++
++    @Test
++    public void testWalletServiceUnavailable_recreateWalletClient() {
++        when(mQuickAccessWalletClient.isWalletServiceAvailable()).thenReturn(false);
++
++        mTile.handleSetListening(true);
++
++        verify(mController, times(1)).reCreateWalletClient();
++    }
++
++    @Test
++    public void testWalletFeatureUnavailable_recreateWalletClient() {
++        when(mQuickAccessWalletClient.isWalletFeatureAvailable()).thenReturn(false);
++
++        mTile.handleSetListening(true);
++
++        verify(mController, times(1)).reCreateWalletClient();
++    }
++
++    @Test
++    public void testIsAvailable_qawFeatureAvailableWalletUnavailable() {
++        when(mController.isWalletRoleAvailable()).thenReturn(false);
++        when(mPackageManager.hasSystemFeature(FEATURE_NFC_HOST_CARD_EMULATION)).thenReturn(true);
++        when(mPackageManager.hasSystemFeature("org.chromium.arc")).thenReturn(false);
++        when(mSecureSettings.getStringForUser(NFC_PAYMENT_DEFAULT_COMPONENT,
++                UserHandle.USER_CURRENT)).thenReturn("Component");
++
++        assertTrue(mTile.isAvailable());
++    }
++
++    @Test
++    public void testIsAvailable_nfcUnavailableWalletAvailable() {
++        when(mController.isWalletRoleAvailable()).thenReturn(true);
++        when(mHost.getUserId()).thenReturn(PRIMARY_USER_ID);
++        when(mPackageManager.hasSystemFeature(FEATURE_NFC_HOST_CARD_EMULATION)).thenReturn(false);
++        when(mPackageManager.hasSystemFeature("org.chromium.arc")).thenReturn(false);
++
++        assertTrue(mTile.isAvailable());
++    }
++
++    @Test
++    public void testHandleClick_startQuickAccessUiIntent_noCard() {
++        setUpWalletCard(/* hasCard= */ false);
++
++        mTile.handleClick(/* view= */ null);
++        mTestableLooper.processAllMessages();
++
++        verify(mController).startQuickAccessUiIntent(
++                eq(mActivityStarter),
++                eq(null),
++                /* hasCard= */ eq(false));
++    }
++
++    @Test
++    public void testHandleClick_startQuickAccessUiIntent_hasCard() {
++        setUpWalletCard(/* hasCard= */ true);
++
++        mTile.handleClick(null /* view */);
++        mTestableLooper.processAllMessages();
++
++        verify(mController).startQuickAccessUiIntent(
++                eq(mActivityStarter),
++                eq(null),
++                /* hasCard= */ eq(true));
++    }
++
++    @Test
++    public void testHandleUpdateState_updateLabelAndIcon() {
++        QSTile.State state = new QSTile.State();
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(LABEL, state.label.toString());
++        assertTrue(state.label.toString().contentEquals(state.contentDescription));
++        assertEquals(mTileIcon, state.icon.getDrawable(mContext));
++    }
++
++    @Test
++    public void testHandleUpdateState_updateLabelAndIcon_noIconFromApi() {
++        when(mQuickAccessWalletClient.getTileIcon()).thenReturn(null);
++        QSTile.State state = new QSTile.State();
++        QSTile.Icon icon = QSTileImpl.ResourceIcon.get(R.drawable.ic_wallet_lockscreen);
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(LABEL, state.label.toString());
++        assertTrue(state.label.toString().contentEquals(state.contentDescription));
++        assertEquals(icon, state.icon);
++    }
++
++    @Test
++    public void testGetTileLabel_serviceLabelExists() {
++        assertEquals(LABEL, mTile.getTileLabel().toString());
++    }
++
++    @Test
++    public void testGetTileLabel_serviceLabelDoesNotExist() {
++        when(mQuickAccessWalletClient.getServiceLabel()).thenReturn(null);
++        assertEquals(mContext.getString(R.string.wallet_title), mTile.getTileLabel().toString());
++    }
++
++    @Test
++    public void testHandleUpdateState_walletIsUpdating() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++        QSTile.State state = new QSTile.State();
++        GetWalletCardsResponse response =
++                new GetWalletCardsResponse(
++                        Collections.singletonList(createWalletCard(mContext)), 0);
++
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        // Wallet cards fetching on its way; wallet updating.
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_INACTIVE, state.state);
++        assertEquals(
++                mContext.getString(R.string.wallet_secondary_label_updating), state.secondaryLabel);
++        assertNotNull(state.stateDescription);
++        assertNull(state.sideViewCustomDrawable);
++
++        // Wallet cards fetching completed.
++        mCallbackCaptor.getValue().onWalletCardsRetrieved(response);
++        mTestableLooper.processAllMessages();
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_ACTIVE, state.state);
++        assertEquals(CARD_DESCRIPTION, state.secondaryLabel);
++        assertNotNull(state.stateDescription);
++        assertNotNull(state.sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testHandleUpdateState_hasCard_deviceLocked_tileInactive() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(false);
++        QSTile.State state = new QSTile.State();
++        setUpWalletCard(/* hasCard= */ true);
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_INACTIVE, state.state);
++        assertEquals(CARD_DESCRIPTION, state.secondaryLabel);
++        assertNotNull(state.stateDescription);
++        assertNotNull(state.sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testHandleUpdateState_hasCard_deviceUnlocked_tileActive() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++        QSTile.State state = new QSTile.State();
++        setUpWalletCard(/* hasCard= */ true);
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_ACTIVE, state.state);
++        assertEquals(CARD_DESCRIPTION, state.secondaryLabel);
++        assertNotNull(state.stateDescription);
++        assertNotNull(state.sideViewCustomDrawable);
++    }
++
++
++    @Test
++    public void testHandleUpdateState_noCard_tileInactive() {
++        QSTile.State state = new QSTile.State();
++        setUpWalletCard(/* hasCard= */ false);
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_INACTIVE, state.state);
++        assertEquals(
++                mContext.getString(R.string.wallet_secondary_label_no_card),
++                state.secondaryLabel);
++        assertNotNull(state.stateDescription);
++        assertNull(state.sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testHandleUpdateState_qawServiceUnavailable_tileUnavailable() {
++        when(mQuickAccessWalletClient.isWalletServiceAvailable()).thenReturn(false);
++        QSTile.State state = new QSTile.State();
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_UNAVAILABLE, state.state);
++        assertNull(state.stateDescription);
++        assertNull(state.sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testHandleUpdateState_qawFeatureUnavailable_tileUnavailable() {
++        when(mQuickAccessWalletClient.isWalletFeatureAvailable()).thenReturn(false);
++        QSTile.State state = new QSTile.State();
++
++        mTile.handleUpdateState(state, null);
++
++        assertEquals(Tile.STATE_UNAVAILABLE, state.state);
++        assertNull(state.stateDescription);
++        assertNull(state.sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testHandleSetListening_queryCards() {
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        assertThat(mCallbackCaptor.getValue()).isInstanceOf(
++                QuickAccessWalletClient.OnWalletCardsRetrievedCallback.class);
++    }
++
++    @Test
++    public void testQueryCards_hasCards_updateSideViewDrawable() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++        setUpWalletCard(/* hasCard= */ true);
++
++        assertNotNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testQueryCards_notCurrentUser_hasCards_noSideViewDrawable() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++
++        PendingIntent pendingIntent =
++                PendingIntent.getActivity(mContext, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
++        WalletCard walletCard =
++                new WalletCard.Builder(
++                        CARD_ID, mCardImage, CARD_DESCRIPTION, pendingIntent).build();
++        GetWalletCardsResponse response =
++                new GetWalletCardsResponse(Collections.singletonList(walletCard), 0);
++
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        mCallbackCaptor.getValue().onWalletCardsRetrieved(response);
++        mTestableLooper.processAllMessages();
++
++        assertNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testQueryCards_cardDataPayment_updateSideViewDrawable() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++        setUpWalletCardWithType(/* hasCard =*/ true, WalletCard.CARD_TYPE_PAYMENT);
++
++        assertNotNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testQueryCards_cardDataNonPayment_updateSideViewDrawable() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++        setUpWalletCardWithType(/* hasCard =*/ true, WalletCard.CARD_TYPE_NON_PAYMENT);
++
++        assertNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testQueryCards_noCards_notUpdateSideViewDrawable() {
++        setUpWalletCard(/* hasCard= */ false);
++
++        assertNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testQueryCards_invalidDrawable_noSideViewDrawable() {
++        when(mKeyguardStateController.isUnlocked()).thenReturn(true);
++        setUpInvalidWalletCard(/* hasCard= */ true);
++
++        assertNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testQueryCards_error_notUpdateSideViewDrawable() {
++        String errorMessage = "getWalletCardsError";
++        GetWalletCardsError error = new GetWalletCardsError(CARD_IMAGE, errorMessage);
++
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        mCallbackCaptor.getValue().onWalletCardRetrievalError(error);
++        mTestableLooper.processAllMessages();
++
++        assertNull(mTile.getState().sideViewCustomDrawable);
++    }
++
++    @Test
++    public void testHandleSetListening_notListening_notQueryCards() {
++        mTile.handleSetListening(false);
++
++        verifyNoMoreInteractions(mQuickAccessWalletClient);
++    }
++
++    private WalletCard createWalletCardWithType(Context context, int cardType) {
++        PendingIntent pendingIntent =
++                PendingIntent.getActivity(context, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
++        return new WalletCard.Builder(CARD_ID, cardType, CARD_IMAGE, CARD_DESCRIPTION,
++                pendingIntent).build();
++    }
++
++    private void setUpWalletCardWithType(boolean hasCard, int cardType) {
++        GetWalletCardsResponse response =
++                new GetWalletCardsResponse(
++                        hasCard
++                                ? Collections.singletonList(
++                                createWalletCardWithType(mContext, cardType))
++                                : Collections.EMPTY_LIST, 0);
++
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        mCallbackCaptor.getValue().onWalletCardsRetrieved(response);
++        mTestableLooper.processAllMessages();
++    }
++
++    private void setUpWalletCard(boolean hasCard) {
++        GetWalletCardsResponse response =
++                new GetWalletCardsResponse(
++                        hasCard
++                                ? Collections.singletonList(createWalletCard(mContext))
++                                : Collections.EMPTY_LIST, 0);
++
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        mCallbackCaptor.getValue().onWalletCardsRetrieved(response);
++        mTestableLooper.processAllMessages();
++    }
++
++    private void setUpInvalidWalletCard(boolean hasCard) {
++        GetWalletCardsResponse response =
++                new GetWalletCardsResponse(
++                        hasCard
++                                ? Collections.singletonList(createInvalidWalletCard(mContext))
++                                : Collections.EMPTY_LIST, 0);
++
++        mTile.handleSetListening(true);
++
++        verify(mController).queryWalletCards(mCallbackCaptor.capture());
++
++        mCallbackCaptor.getValue().onWalletCardsRetrieved(response);
++        mTestableLooper.processAllMessages();
++    }
++
++    private WalletCard createWalletCard(Context context) {
++        PendingIntent pendingIntent =
++                PendingIntent.getActivity(context, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
++        return new WalletCard.Builder(CARD_ID, CARD_IMAGE, CARD_DESCRIPTION, pendingIntent).build();
++    }
++
++    private WalletCard createInvalidWalletCard(Context context) {
++        PendingIntent pendingIntent =
++                PendingIntent.getActivity(context, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
++        return new WalletCard.Builder(
++                CARD_ID, INVALID_CARD_IMAGE, CARD_DESCRIPTION, pendingIntent).build();
++    }
++
++
++}
+diff --git a/packages/SystemUI/res/drawable/global_actions_lite_background.xml b/packages/SystemUI/res/drawable/global_actions_lite_background.xml
+index 3fdce761b135..c2e43f401829 100644
+--- a/packages/SystemUI/res/drawable/global_actions_lite_background.xml
++++ b/packages/SystemUI/res/drawable/global_actions_lite_background.xml
+@@ -18,5 +18,6 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android">
+   <solid android:color="@color/global_actions_lite_background"/>
++  <stroke android:width="1.5dp" android:color="#8C2E7CF6" />
+   <corners android:radius="@dimen/global_actions_corner_radius" />
+ </shape>
+diff --git a/packages/SystemUI/res/drawable/global_actions_lite_button.xml b/packages/SystemUI/res/drawable/global_actions_lite_button.xml
+index b0184e9bc207..1729d68a23de 100644
+--- a/packages/SystemUI/res/drawable/global_actions_lite_button.xml
++++ b/packages/SystemUI/res/drawable/global_actions_lite_button.xml
+@@ -19,4 +19,5 @@
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="oval">
+   <solid android:color="@color/global_actions_lite_button_background"/>
++  <stroke android:width="1dp" android:color="#662E7CF6" />
+ </shape>
+diff --git a/packages/SystemUI/res/values-night/colors.xml b/packages/SystemUI/res/values-night/colors.xml
+index a7cff0c4120e..835a62209d1c 100644
+--- a/packages/SystemUI/res/values-night/colors.xml
++++ b/packages/SystemUI/res/values-night/colors.xml
+@@ -56,9 +56,9 @@
+     <color name="global_actions_text">@color/GM2_grey_200</color>
+ 
+     <!-- Colors for Power Menu Lite -->
+-    <color name="global_actions_lite_background">@*android:color/primary_device_default_dark</color>
+-    <color name="global_actions_lite_button_background">@*android:color/surface_dark</color>
+-    <color name="global_actions_lite_text">@*android:color/foreground_device_default_dark</color>
++    <color name="global_actions_lite_background">#F2121E38</color>
++    <color name="global_actions_lite_button_background">#FF1E3A66</color>
++    <color name="global_actions_lite_text">#FFFFFFFF</color>
+ 
+     <!-- The color of the text in the Global Actions menu -->
+     <color name="global_actions_alert_text">@color/GM2_red_300</color>
+diff --git a/packages/SystemUI/res/values-night/cr_colors.xml b/packages/SystemUI/res/values-night/cr_colors.xml
+index 8a191a7b90cb..a7c0a951b3a9 100644
+--- a/packages/SystemUI/res/values-night/cr_colors.xml
++++ b/packages/SystemUI/res/values-night/cr_colors.xml
+@@ -16,4 +16,13 @@
+ -->
+ <resources>
+     <color name="reticker_background_color">@android:color/system_neutral1_900</color>
++    <!-- Xandroid QS dark-blue glow theme: same navy/blue at night as in
++         values/cr_colors.xml, stated explicitly so light/night match. -->
++    <color name="xa_qs_tile_active">#0D47C8</color>
++    <color name="xa_qs_tile_inactive">#14213D</color>
++    <color name="xa_qs_label_active">#FFFFFF</color>
++    <color name="xa_qs_label_inactive">#D6E4FF</color>
++    <color name="xa_qs_secondary_active">#CFE2FF</color>
++    <color name="xa_qs_secondary_inactive">#8FA8D8</color>
++    <color name="xa_qs_glow">#2E7CF6</color>
+ </resources>
+diff --git a/packages/SystemUI/res/values/colors.xml b/packages/SystemUI/res/values/colors.xml
+index 8e385f489430..255659b97b3a 100644
+--- a/packages/SystemUI/res/values/colors.xml
++++ b/packages/SystemUI/res/values/colors.xml
+@@ -34,11 +34,11 @@
+     <color name="global_actions_grid_background">#F1F3F4</color>
+ 
+     <!-- Colors for Power Menu Lite -->
+-    <color name="global_actions_lite_background">@*android:color/primary_device_default_light</color>
+-    <color name="global_actions_lite_button_background">@*android:color/surface_light</color>
+-    <color name="global_actions_lite_text">@*android:color/foreground_device_default_light</color>
++    <color name="global_actions_lite_background">#F21B2A4A</color>
++    <color name="global_actions_lite_button_background">#FF2E4A7A</color>
++    <color name="global_actions_lite_text">#FFFFFFFF</color>
+     <color name="global_actions_lite_emergency_background">#F85D4D</color>
+-    <color name="global_actions_lite_emergency_icon">@color/GM2_grey_900</color>
++    <color name="global_actions_lite_emergency_icon">#FFFFFFFF</color>
+ 
+     <color name="global_actions_shutdown_ui_text">@color/control_primary_text</color>
+ 
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index 81cc56b7c0eb..3d197f5030a3 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -74,7 +74,7 @@
+ 
+     <!-- The default tiles to display in QuickSettings -->
+     <string name="quick_settings_tiles_default" translatable="false">
+-        internet,bt,flashlight,dnd,alarm,airplane,nfc,rotation,battery,controls,wallet,cast,screenrecord,custom(com.google.android.gms/.nearby.sharing.SharingTileService)
++        internet,bt,flashlight,afa,ramcleaner,frontflash,dnd,night,alarm,airplane,nfc,rotation,battery,controls,wallet,cast,screenrecord,custom(com.google.android.gms/.nearby.sharing.SharingTileService)
+     </string>
+ 
+     <!-- The minimum number of tiles to display in QuickSettings -->
+@@ -82,7 +82,7 @@
+ 
+     <!-- Tiles native to System UI. Order should match "quick_settings_tiles_default" -->
+     <string name="quick_settings_tiles_stock" translatable="false">
+-        internet,wifi,cell,bt,flashlight,dnd,alarm,airplane,nfc,rotation,battery,controls,wallet,cast,screenrecord,mictoggle,cameratoggle,location,hotspot,inversion,saver,dark,work,night,reverse,reduce_brightness,ambient_display,aod,caffeine,heads_up,reading_mode,sync,powershare,profiles,usb_tether,vpn,sound,onthego,cpuinfo,fpsinfo,compass,dataswitch,volume_panel,smartpixels
++        internet,wifi,cell,bt,flashlight,dnd,alarm,airplane,nfc,rotation,battery,controls,wallet,cast,screenrecord,mictoggle,cameratoggle,location,hotspot,inversion,saver,dark,work,night,reverse,reduce_brightness,ambient_display,aod,caffeine,heads_up,reading_mode,sync,powershare,profiles,usb_tether,vpn,sound,onthego,cpuinfo,fpsinfo,afa,ramcleaner,frontflash,compass,dataswitch,volume_panel,smartpixels
+     </string>
+ 
+     <!-- The tiles to display in QuickSettings -->
+diff --git a/packages/SystemUI/res/values/cr_colors.xml b/packages/SystemUI/res/values/cr_colors.xml
+index 0ab5086ea9bd..1bddf0065dbd 100644
+--- a/packages/SystemUI/res/values/cr_colors.xml
++++ b/packages/SystemUI/res/values/cr_colors.xml
+@@ -25,4 +25,13 @@
+     <color name="edge_light_yellow">#fffbbc06</color>
+ 
+     <color name="reticker_background_color">@android:color/system_neutral1_50</color>
++    <!-- Xandroid QS dark-blue glow theme -->
++    <color name="xa_qs_tile_active">#0D47C8</color>
++    <color name="xa_qs_tile_inactive">#14213D</color>
++    <color name="xa_qs_label_active">#FFFFFF</color>
++    <color name="xa_qs_label_inactive">#D6E4FF</color>
++    <color name="xa_qs_secondary_active">#CFE2FF</color>
++    <color name="xa_qs_secondary_inactive">#8FA8D8</color>
++    <color name="xa_qs_glow">#2E7CF6</color>
++
+ </resources>
+diff --git a/packages/SystemUI/res/values/dimens.xml b/packages/SystemUI/res/values/dimens.xml
+index b8135f9e44cf..03b5c6c31dcb 100644
+--- a/packages/SystemUI/res/values/dimens.xml
++++ b/packages/SystemUI/res/values/dimens.xml
+@@ -595,7 +595,9 @@
+     <!-- The margin between the status view and the notifications on Keyguard.-->
+     <dimen name="keyguard_status_view_bottom_margin">20dp</dimen>
+     <!-- Minimum margin between clock and status bar -->
+-    <dimen name="keyguard_clock_top_margin">18dp</dimen>
++    <!-- Xandroid: 36dp waterdrop cutout; 18dp put the lockscreen clock
++         under the notch/status bar (cut clock, v7). -->
++    <dimen name="keyguard_clock_top_margin">40dp</dimen>
+     <!-- The amount to shift the clocks during a small/large transition -->
+     <dimen name="keyguard_clock_switch_y_shift">10dp</dimen>
+     <!-- When large clock is showing, offset the smartspace by this amount -->
+@@ -629,7 +631,7 @@
+     <dimen name="hint_move_distance">75dp</dimen>
+ 
+     <!-- The overshoot amount when the panel flings open -->
+-    <dimen name="panel_overshoot_amount">16dp</dimen>
++    <dimen name="panel_overshoot_amount">10dp</dimen>
+ 
+     <!-- The padding between notification children when collapsed -->
+     <dimen name="notification_children_padding">4dp</dimen>
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index 48ff6d535874..52acf280435a 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -696,7 +696,7 @@
+     work apps and managed by their company. "Work" is used as an adjective. [CHAR LIMIT=NONE] -->
+     <string name="quick_settings_work_mode_label">Work apps</string>
+     <!-- QuickSettings: Label for the toggle to activate Night display (renamed "Night Light" with title caps). [CHAR LIMIT=20] -->
+-    <string name="quick_settings_night_display_label">Night Light</string>
++    <string name="quick_settings_night_display_label">Eye Care</string>
+     <!-- QuickSettings: Secondary text for when the Night Light will be enabled at sunset. [CHAR LIMIT=20] -->
+     <string name="quick_settings_night_secondary_label_on_at_sunset">On at sunset</string>
+     <!-- QuickSettings: Secondary text for when the Night Light will be on until sunrise. [CHAR LIMIT=20] -->
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainerController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainerController.java
+index d501ccdd5103..532a5ae5cd5a 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainerController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainerController.java
+@@ -54,6 +54,7 @@ import com.android.systemui.R;
+ import com.android.systemui.classifier.FalsingCollector;
+ import com.android.systemui.shared.system.SysUiStatsLog;
+ import com.android.systemui.statusbar.policy.ConfigurationController;
++import com.android.systemui.statusbar.policy.DeviceProvisionedController;
+ import com.android.systemui.statusbar.policy.KeyguardStateController;
+ import com.android.systemui.util.ViewController;
+ 
+@@ -221,6 +222,7 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+                     mSecurityViewFlipperController.reloadColors();
+                 }
+             };
++    private final DeviceProvisionedController mDeviceProvisionedController;
+ 
+     private KeyguardSecurityContainerController(KeyguardSecurityContainer view,
+             AdminSecondaryLockScreenController.Factory adminSecondaryLockScreenControllerFactory,
+@@ -233,7 +235,8 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+             SecurityCallback securityCallback,
+             KeyguardSecurityViewFlipperController securityViewFlipperController,
+             ConfigurationController configurationController,
+-            FalsingCollector falsingCollector) {
++            FalsingCollector falsingCollector,
++            DeviceProvisionedController deviceProvisionedController) {
+         super(view);
+         mLockPatternUtils = lockPatternUtils;
+         mUpdateMonitor = keyguardUpdateMonitor;
+@@ -248,6 +251,7 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+         mConfigurationController = configurationController;
+         mLastOrientation = getResources().getConfiguration().orientation;
+         mFalsingCollector = falsingCollector;
++        mDeviceProvisionedController = deviceProvisionedController;
+     }
+ 
+     @Override
+@@ -426,8 +430,11 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+                 case SimPuk:
+                     // Shortcut for SIM PIN/PUK to go to directly to user's security screen or home
+                     SecurityMode securityMode = mSecurityModel.getSecurityMode(targetUserId);
+-                    if (securityMode == SecurityMode.None && mLockPatternUtils.isLockScreenDisabled(
+-                            KeyguardUpdateMonitor.getCurrentUser())) {
++                    boolean isLockscreenDisabled = mLockPatternUtils.isLockScreenDisabled(
++                            KeyguardUpdateMonitor.getCurrentUser())
++                            || !mDeviceProvisionedController.isUserSetup(targetUserId);
++
++                    if (securityMode == SecurityMode.None && isLockscreenDisabled) {
+                         finish = true;
+                         eventSubtype = BOUNCER_DISMISS_SIM;
+                         uiEvent = BouncerUiEvent.BOUNCER_DISMISS_SIM;
+@@ -626,6 +633,7 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+         private final KeyguardSecurityViewFlipperController mSecurityViewFlipperController;
+         private final ConfigurationController mConfigurationController;
+         private final FalsingCollector mFalsingCollector;
++       private final DeviceProvisionedController mDeviceProvisionedController;
+ 
+         @Inject
+         Factory(KeyguardSecurityContainer view,
+@@ -639,7 +647,8 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+                 KeyguardStateController keyguardStateController,
+                 KeyguardSecurityViewFlipperController securityViewFlipperController,
+                 ConfigurationController configurationController,
+-                FalsingCollector falsingCollector) {
++                FalsingCollector falsingCollector,
++                DeviceProvisionedController deviceProvisionedController) {
+             mView = view;
+             mAdminSecondaryLockScreenControllerFactory = adminSecondaryLockScreenControllerFactory;
+             mLockPatternUtils = lockPatternUtils;
+@@ -651,6 +660,7 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+             mSecurityViewFlipperController = securityViewFlipperController;
+             mConfigurationController = configurationController;
+             mFalsingCollector = falsingCollector;
++            mDeviceProvisionedController = deviceProvisionedController;
+         }
+ 
+         public KeyguardSecurityContainerController create(
+@@ -659,7 +669,7 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
+                     mAdminSecondaryLockScreenControllerFactory, mLockPatternUtils,
+                     mKeyguardUpdateMonitor, mKeyguardSecurityModel, mMetricsLogger, mUiEventLogger,
+                     mKeyguardStateController, securityCallback, mSecurityViewFlipperController,
+-                    mConfigurationController, mFalsingCollector);
++                    mConfigurationController, mFalsingCollector, mDeviceProvisionedController);
+         }
+ 
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/BootReceiver.java b/packages/SystemUI/src/com/android/systemui/BootReceiver.java
+index 52a5c46eb65c..4cece53034c4 100644
+--- a/packages/SystemUI/src/com/android/systemui/BootReceiver.java
++++ b/packages/SystemUI/src/com/android/systemui/BootReceiver.java
+@@ -96,10 +96,67 @@ public class BootReceiver extends BroadcastReceiver {
+             // service observes its own Settings.Secure action keys and
+             // registers nothing while both actions are None, so it is
+             // always safe to start.
++            // Xandroid: AFA overlay survives reboot if it was on.
++            if (Settings.Secure.getInt(mContext.getContentResolver(),
++                    "xandroid_afa_overlay", 0) != 0) {
++                mContext.startService(new Intent(mContext,
++                        com.android.systemui.AFAOverlayService.class));
++            }
++
+             Intent extraFeatures = new Intent(mContext,
+                     com.android.systemui.xandroidextra.XandroidExtraFeaturesService.class);
+             mContext.startService(extraFeatures);
+ 
++            // Xandroid v8 one-time navigation repair (v7: only side-back
++            // worked, no bottom pill, home/recents dead, QS pulldown dead
++            // unlocked). Base config now defaults to gestural, but a
++            // carried-over userdata can still hold an enabled 3-button /
++            // hidden-hint overlay state that overrides the base. Force
++            // gestural + hint ON exactly once (flagged); afterwards the
++            // user can switch navigation mode freely in Settings.
++            // Also log provisioned/setup state: user_setup_complete=0
++            // disables QS expand/home/recents in PhoneWindowManager
++            // while back + lockscreen QS still work, so the next boot
++            // log settles whether that was part of the v7 state.
++            try {
++                android.content.ContentResolver resolver =
++                        mContext.getContentResolver();
++                Log.i(TAG, "Xandroid nav state: user_setup_complete="
++                        + Settings.Secure.getInt(resolver,
++                                Settings.Secure.USER_SETUP_COMPLETE, -1)
++                        + " device_provisioned=" + Settings.Global.getInt(
++                                resolver, Settings.Global.DEVICE_PROVISIONED, -1)
++                        + " navigation_mode=" + Settings.Secure.getInt(
++                                resolver, Settings.Secure.NAVIGATION_MODE, -1));
++                if (Settings.Secure.getInt(resolver,
++                        "xandroid_nav_gestural_v8", 0) == 0) {
++                    // Hint first: NavigationBarInflaterView.updateHint()
++                    // re-enables the hidden-pill overlay whenever hint
++                    // is off, so it must already be on before the
++                    // exclusive gestural overlay is applied.
++                    lineageos.providers.LineageSettings.System.putIntForUser(
++                            resolver,
++                            lineageos.providers.LineageSettings.System
++                                    .NAVIGATION_BAR_HINT,
++                            1, android.os.UserHandle.USER_CURRENT);
++                    android.content.om.IOverlayManager iom =
++                            android.content.om.IOverlayManager.Stub.asInterface(
++                                    android.os.ServiceManager.getService(
++                                            Context.OVERLAY_SERVICE));
++                    if (iom != null) {
++                        iom.setEnabledExclusiveInCategory(
++                                android.view.WindowManagerPolicyConstants
++                                        .NAV_BAR_MODE_GESTURAL_OVERLAY,
++                                android.os.UserHandle.USER_CURRENT);
++                    }
++                    Settings.Secure.putInt(resolver,
++                            "xandroid_nav_gestural_v8", 1);
++                    Log.i(TAG, "Xandroid nav migration applied (gestural+pill)");
++                }
++            } catch (Exception e) {
++                Log.e(TAG, "Xandroid nav migration failed", e);
++            }
++
+         } catch (Exception e) {
+             Log.e(TAG, "Can't start load average service", e);
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java b/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java
+index 865ca40b1f4c..c9098db50d67 100644
+--- a/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java
++++ b/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java
+@@ -124,6 +124,7 @@ public class SystemUIApplication extends Application implements
+                 }
+             }, bootCompletedFilter);
+ 
++
+             IntentFilter localeChangedFilter = new IntentFilter(Intent.ACTION_LOCALE_CHANGED);
+             registerReceiver(new BroadcastReceiver() {
+                 @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/appops/AppOpsControllerImpl.java b/packages/SystemUI/src/com/android/systemui/appops/AppOpsControllerImpl.java
+index 91c7a24afaf7..d4a0d8859355 100644
+--- a/packages/SystemUI/src/com/android/systemui/appops/AppOpsControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/appops/AppOpsControllerImpl.java
+@@ -52,6 +52,7 @@ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Set;
+ 
+ import javax.inject.Inject;
+@@ -144,6 +145,10 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
+     protected void setListening(boolean listening) {
+         mListening = listening;
+         if (listening) {
++            // System UI could be restarted while ops are active, so fetch the currently active ops
++            // once System UI starts listening again.
++            fetchCurrentActiveOps();
++
+             mAppOps.startWatchingActive(OPS, this);
+             mAppOps.startWatchingNoted(OPS, this);
+             mAudioManager.registerAudioRecordingCallback(mAudioRecordingCallback, mBGHandler);
+@@ -176,6 +181,29 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
+         }
+     }
+ 
++    private void fetchCurrentActiveOps() {
++        List<AppOpsManager.PackageOps> packageOps = mAppOps.getPackagesForOps(OPS);
++        for (AppOpsManager.PackageOps op : packageOps) {
++            for (AppOpsManager.OpEntry entry : op.getOps()) {
++                for (Map.Entry<String, AppOpsManager.AttributedOpEntry> attributedOpEntry :
++                        entry.getAttributedOpEntries().entrySet()) {
++                    if (attributedOpEntry.getValue().isRunning()) {
++                        onOpActiveChanged(
++                                entry.getOpStr(),
++                                op.getUid(),
++                                op.getPackageName(),
++                                /* attributionTag= */ attributedOpEntry.getKey(),
++                                /* active= */ true,
++                                // AppOpsManager doesn't have a way to fetch attribution flags or
++                                // chain ID given an op entry, so default them to none.
++                                AppOpsManager.ATTRIBUTION_FLAGS_NONE,
++                                AppOpsManager.ATTRIBUTION_CHAIN_ID_NONE);
++                    }
++                }
++            }
++        }
++    }
++
+     /**
+      * Adds a callback that will get notifified when an AppOp of the type the controller tracks
+      * changes
+diff --git a/packages/SystemUI/src/com/android/systemui/media/KeyguardMediaController.kt b/packages/SystemUI/src/com/android/systemui/media/KeyguardMediaController.kt
+index 5ff624db33c7..5fc9fcecd1cc 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/KeyguardMediaController.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/KeyguardMediaController.kt
+@@ -24,7 +24,6 @@ import androidx.annotation.VisibleForTesting
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.media.dagger.MediaModule.KEYGUARD
+ import com.android.systemui.plugins.statusbar.StatusBarStateController
+-import com.android.systemui.statusbar.NotificationLockscreenUserManager
+ import com.android.systemui.statusbar.StatusBarState
+ import com.android.systemui.statusbar.SysuiStatusBarStateController
+ import com.android.systemui.statusbar.notification.stack.MediaHeaderView
+@@ -43,7 +42,6 @@ class KeyguardMediaController @Inject constructor(
+     @param:Named(KEYGUARD) private val mediaHost: MediaHost,
+     private val bypassController: KeyguardBypassController,
+     private val statusBarStateController: SysuiStatusBarStateController,
+-    private val notifLockscreenUserManager: NotificationLockscreenUserManager,
+     private val context: Context,
+     configurationController: ConfigurationController
+ ) {
+@@ -164,8 +162,7 @@ class KeyguardMediaController @Inject constructor(
+         // mediaHost.visible required for proper animations handling
+         visible = mediaHost.visible &&
+                 !bypassController.bypassEnabled &&
+-                keyguardOrUserSwitcher &&
+-                notifLockscreenUserManager.shouldShowLockscreenNotifications()
++                keyguardOrUserSwitcher
+         if (visible) {
+             showMediaPlayer()
+         } else {
+diff --git a/packages/SystemUI/src/com/android/systemui/media/MediaCarouselController.kt b/packages/SystemUI/src/com/android/systemui/media/MediaCarouselController.kt
+index 70f89e499ed5..97e78b935551 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/MediaCarouselController.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/MediaCarouselController.kt
+@@ -169,6 +169,7 @@ class MediaCarouselController @Inject constructor(
+      * It will be called when the container is out of view.
+      */
+     lateinit var updateUserVisibility: () -> Unit
++    lateinit var updateHostVisibility: () -> Unit
+ 
+     init {
+         dumpManager.registerDumpable(TAG, this)
+diff --git a/packages/SystemUI/src/com/android/systemui/media/MediaHierarchyManager.kt b/packages/SystemUI/src/com/android/systemui/media/MediaHierarchyManager.kt
+index a7640ff951c8..1c807320d24b 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/MediaHierarchyManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/MediaHierarchyManager.kt
+@@ -414,6 +414,7 @@ class MediaHierarchyManager @Inject constructor(
+                     mediaCarouselController.logSmartspaceImpression(qsExpanded)
+                 }
+                 mediaCarouselController.mediaCarouselScrollHandler.visibleToUser = isVisibleToUser()
++                mediaCarouselController.updateHostVisibility()
+             }
+ 
+             override fun onDozeAmountChanged(linear: Float, eased: Float) {
+@@ -467,6 +468,11 @@ class MediaHierarchyManager @Inject constructor(
+         mediaCarouselController.updateUserVisibility = {
+             mediaCarouselController.mediaCarouselScrollHandler.visibleToUser = isVisibleToUser()
+         }
++        mediaCarouselController.updateHostVisibility = {
++            mediaHosts.forEach {
++                it?.updateViewVisibility()
++            }
++        }
+     }
+ 
+     private fun updateConfiguration() {
+@@ -512,6 +518,13 @@ class MediaHierarchyManager @Inject constructor(
+         mediaCarouselController.closeGuts()
+     }
+ 
++    /** Return true if the carousel should be hidden because lockscreen is currently visible */
++    fun isLockedAndHidden(): Boolean {
++        return !notifLockscreenUserManager.shouldShowLockscreenNotifications() &&
++                (statusbarState == StatusBarState.SHADE_LOCKED ||
++                        statusbarState == StatusBarState.KEYGUARD)
++    }
++
+     private fun createUniqueObjectHost(): UniqueObjectHostView {
+         val viewHost = UniqueObjectHostView(context)
+         viewHost.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+diff --git a/packages/SystemUI/src/com/android/systemui/media/MediaHost.kt b/packages/SystemUI/src/com/android/systemui/media/MediaHost.kt
+index 3ed90fd0c58c..e4a2d98b8bcc 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/MediaHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/MediaHost.kt
+@@ -160,8 +160,14 @@ class MediaHost constructor(
+         }
+     }
+ 
+-    private fun updateViewVisibility() {
+-        state.visible = if (showsOnlyActiveMedia) {
++    /**
++     * Updates this host's state based on the current media data's status, and invokes listeners if
++     * the visibility has changed
++     */
++    fun updateViewVisibility() {
++        state.visible = if (mediaHierarchyManager.isLockedAndHidden()) {
++            false
++        } else if (showsOnlyActiveMedia) {
+             mediaDataManager.hasActiveMediaOrRecommendation()
+         } else {
+             mediaDataManager.hasAnyMediaOrRecommendation()
+diff --git a/packages/SystemUI/src/com/android/systemui/media/MediaProjectionPermissionActivity.java b/packages/SystemUI/src/com/android/systemui/media/MediaProjectionPermissionActivity.java
+index e2716e992c48..493cada4bab8 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/MediaProjectionPermissionActivity.java
++++ b/packages/SystemUI/src/com/android/systemui/media/MediaProjectionPermissionActivity.java
+@@ -62,11 +62,11 @@ public class MediaProjectionPermissionActivity extends Activity
+     public void onCreate(Bundle icicle) {
+         super.onCreate(icicle);
+ 
+-        mPackageName = getCallingPackage();
++        mPackageName = getLaunchedFromPackage();
+         IBinder b = ServiceManager.getService(MEDIA_PROJECTION_SERVICE);
+         mService = IMediaProjectionManager.Stub.asInterface(b);
+ 
+-        if (mPackageName == null) {
++        if (getCallingPackage() == null) {
+             finish();
+             return;
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/navigationbar/NavigationBarController.java b/packages/SystemUI/src/com/android/systemui/navigationbar/NavigationBarController.java
+index 4d9db3495cbc..b13e57575fb2 100644
+--- a/packages/SystemUI/src/com/android/systemui/navigationbar/NavigationBarController.java
++++ b/packages/SystemUI/src/com/android/systemui/navigationbar/NavigationBarController.java
+@@ -339,8 +339,9 @@ public class NavigationBarController implements
+ 
+         try {
+             wms.onOverlayChanged();
+-        } catch (RemoteException e) {
+-            // Do nothing.
++        } catch (RemoteException | SecurityException e) {
++            // Do nothing. Xandroid: onOverlayChanged can throw SecurityException
++            // (package android does not belong to SystemUI uid) and must not crash-loop SystemUI.
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/PagedTileLayout.java b/packages/SystemUI/src/com/android/systemui/qs/PagedTileLayout.java
+index 569f12f07406..0f351bed145a 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/PagedTileLayout.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/PagedTileLayout.java
+@@ -35,10 +35,10 @@ public class PagedTileLayout extends ViewPager implements QSTileLayout {
+     private static final String CURRENT_PAGE = "current_page";
+ 
+     private static final String TAG = "PagedTileLayout";
+-    private static final int REVEAL_SCROLL_DURATION_MILLIS = 750;
++    private static final int REVEAL_SCROLL_DURATION_MILLIS = 400;
+     private static final float BOUNCE_ANIMATION_TENSION = 1.3f;
+-    private static final long BOUNCE_ANIMATION_DURATION = 450L;
+-    private static final int TILE_ANIMATION_STAGGER_DELAY = 85;
++    private static final long BOUNCE_ANIMATION_DURATION = 300L;
++    private static final int TILE_ANIMATION_STAGGER_DELAY = 44;
+     private static final Interpolator SCROLL_CUBIC = (t) -> {
+         t -= 1.0f;
+         return t * t * t + 1.0f;
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java b/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java
+index 9e58dedcc2c9..4aebe721cc82 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java
+@@ -62,7 +62,7 @@ public class QSAnimator implements Callback, PageListener, Listener, OnLayoutCha
+ 
+     public static final float EXPANDED_TILE_DELAY = .86f;
+     public static final float SHORT_PARALLAX_AMOUNT = 0.1f;
+-    private static final long QQS_FADE_IN_DURATION = 200L;
++    private static final long QQS_FADE_IN_DURATION = 167L;
+     // Fade out faster than fade in to finish before QQS hides.
+     private static final long QQS_FADE_OUT_DURATION = 50L;
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java b/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java
+index df0f6b03c572..642a2e054ca4 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java
+@@ -147,6 +147,62 @@ public class QSTileHost implements QSHost, Tunable, PluginListener<QSFactory>, D
+         mCustomTileStatePersister = customTileStatePersister;
+ 
+         mainHandler.post(() -> {
++            // Xandroid v7 QS migration: defaults only apply when
++            // sysui_qs_tiles is unset. Existing DSU userdata already
++            // has a tile list from before afa/ramcleaner/frontflash
++            // existed, so they never appeared (v6). Insert the missing
++            // specs ONCE (flagged), before addTunable reads the
++            // setting; a later user removal is respected.
++            try {
++                int user = mUserTracker.getUserId();
++                if (mSecureSettings.getIntForUser(
++                        "xandroid_qs_tiles_v8", 0, user) == 0) {
++                    String setting = mSecureSettings.getStringForUser(
++                            TILES_SETTING, user);
++                    if (!TextUtils.isEmpty(setting)) {
++                        List<String> specs = new ArrayList<>(
++                                Arrays.asList(setting.split(",")));
++                        boolean changed = false;
++                        // Insert after flashlight (matching the
++                        // default-tile order), not at the end: an
++                        // existing list is long and end-appended
++                        // tiles land on a later QS page / look
++                        // missing, which is the v6 complaint.
++                        int insertAt = specs.indexOf("flashlight") + 1;
++                        if (insertAt <= 0) {
++                            insertAt = Math.min(3, specs.size());
++                        }
++                        // v8: also Eye Care ("night"), and move all
++                        // four into the first QS page (2 cols x 4 rows
++                        // = 8 tiles) even if an old list had them
++                        // further back; order matches the default list.
++                        for (String spec : new String[] {
++                                "afa", "ramcleaner", "frontflash", "night"}) {
++                            int at = specs.indexOf(spec);
++                            if (at < 0) {
++                                specs.add(insertAt++, spec);
++                                changed = true;
++                            } else if (at >= 8) {
++                                specs.remove(at);
++                                specs.add(insertAt++, spec);
++                                changed = true;
++                            } else if (at >= insertAt) {
++                                insertAt = at + 1;
++                            }
++                        }
++                        if (changed) {
++                            mSecureSettings.putStringForUser(TILES_SETTING,
++                                    TextUtils.join(",", specs), user);
++                            Log.d(TAG, "Xandroid QS tiles migrated: "
++                                    + specs);
++                        }
++                    }
++                    mSecureSettings.putIntForUser(
++                            "xandroid_qs_tiles_v8", 1, user);
++                }
++            } catch (Exception e) {
++                Log.w(TAG, "Xandroid QS tile migration failed", e);
++            }
+             // This is technically a hack to avoid circular dependency of
+             // QSTileHost -> XXXTile -> QSTileHost. Posting ensures creation
+             // finishes before creating any tiles.
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/external/TileLifecycleManager.java b/packages/SystemUI/src/com/android/systemui/qs/external/TileLifecycleManager.java
+index d262412d5182..6e64b1a593c3 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/external/TileLifecycleManager.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/external/TileLifecycleManager.java
+@@ -232,6 +232,11 @@ public class TileLifecycleManager extends BroadcastReceiver implements
+         handlePendingMessages();
+     }
+ 
++    @Override
++    public void onNullBinding(ComponentName name) {
++        setBindService(false);
++    }
++
+     @Override
+     public void onServiceDisconnected(ComponentName name) {
+         if (DEBUG) Log.d(TAG, "onServiceDisconnected " + name);
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSFactoryImpl.java b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSFactoryImpl.java
+index 2011475f28d3..784e50175d9c 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSFactoryImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSFactoryImpl.java
+@@ -45,6 +45,9 @@ import com.android.systemui.qs.tiles.DeviceControlsTile;
+ import com.android.systemui.qs.tiles.DndTile;
+ import com.android.systemui.qs.tiles.FlashlightTile;
+ import com.android.systemui.qs.tiles.FPSInfoTile;
++import com.android.systemui.qs.tiles.FrontFlashTile;
++import com.android.systemui.qs.tiles.RamCleanerTile;
++import com.android.systemui.qs.tiles.AFATile;
+ import com.android.systemui.qs.tiles.HeadsUpTile;
+ import com.android.systemui.qs.tiles.HotspotTile;
+ import com.android.systemui.qs.tiles.InternetTile;
+@@ -123,6 +126,9 @@ public class QSFactoryImpl implements QSFactory {
+     private final Provider<OnTheGoTile> mOnTheGoTileProvider;
+     private final Provider<CPUInfoTile> mCPUInfoTileProvider;
+     private final Provider<FPSInfoTile> mFPSInfoTileProvider;
++    private final Provider<FrontFlashTile> mFrontFlashTileProvider;
++    private final Provider<RamCleanerTile> mRamCleanerTileProvider;
++    private final Provider<AFATile> mAFATileProvider;
+     private final Provider<CompassTile> mCompassTileProvider;
+     private final Provider<DataSwitchTile> mDataSwitchTileProvider;
+     private final Provider<VolumeTile> mVolumeTileProvider;
+@@ -176,6 +182,9 @@ public class QSFactoryImpl implements QSFactory {
+             Provider<OnTheGoTile> onTheGoTileProvider,
+             Provider<CPUInfoTile> cpuInfoTileProvider,
+             Provider<FPSInfoTile> fpsInfoTileProvider,
++            Provider<FrontFlashTile> frontFlashTileProvider,
++            Provider<RamCleanerTile> ramCleanerTileProvider,
++            Provider<AFATile> aFATileProvider,
+             Provider<CompassTile> compassTileProvider,
+             Provider<DataSwitchTile> dataSwitchTileProvider,
+             Provider<VolumeTile> volumeTileProvider,
+@@ -224,6 +233,9 @@ public class QSFactoryImpl implements QSFactory {
+         mOnTheGoTileProvider = onTheGoTileProvider;
+         mCPUInfoTileProvider = cpuInfoTileProvider;
+         mFPSInfoTileProvider = fpsInfoTileProvider;
++        mFrontFlashTileProvider = frontFlashTileProvider;
++        mRamCleanerTileProvider = ramCleanerTileProvider;
++        mAFATileProvider = aFATileProvider;
+         mCompassTileProvider = compassTileProvider;
+         mDataSwitchTileProvider = dataSwitchTileProvider;
+         mVolumeTileProvider = volumeTileProvider;
+@@ -323,6 +335,12 @@ public class QSFactoryImpl implements QSFactory {
+                 return mCPUInfoTileProvider.get();
+             case "fpsinfo":
+                 return mFPSInfoTileProvider.get();
++            case "frontflash":
++                return mFrontFlashTileProvider.get();
++            case "ramcleaner":
++                return mRamCleanerTileProvider.get();
++            case "afa":
++                return mAFATileProvider.get();
+             case "compass":
+                 return mCompassTileProvider.get();
+             case "dataswitch":
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java
+index b1cd03c4a2f2..8d3dfb1571ef 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java
+@@ -15,13 +15,13 @@
+ package com.android.systemui.qs.tileimpl;
+ 
+ import android.animation.Animator;
++import android.animation.ArgbEvaluator;
+ import android.animation.AnimatorListenerAdapter;
+ import android.animation.ValueAnimator;
+ import android.content.Context;
+ import android.content.res.ColorStateList;
+ import android.content.res.Configuration;
+ import android.content.res.Resources;
+-import android.graphics.Color;
+ import android.graphics.drawable.Animatable2;
+ import android.graphics.drawable.Animatable2.AnimationCallback;
+ import android.graphics.drawable.Drawable;
+@@ -190,19 +190,12 @@ public class QSIconViewImpl extends QSIconView {
+                     .setFinalImageTintList(ColorStateList.valueOf(toColor));
+         }
+         if (mAnimationEnabled && ValueAnimator.areAnimatorsEnabled()) {
+-            final float fromAlpha = Color.alpha(fromColor);
+-            final float toAlpha = Color.alpha(toColor);
+-            final float fromChannel = Color.red(fromColor);
+-            final float toChannel = Color.red(toColor);
+-
+             ValueAnimator anim = ValueAnimator.ofFloat(0, 1);
+             anim.setDuration(QS_ANIM_LENGTH);
+             anim.addUpdateListener(animation -> {
+                 float fraction = animation.getAnimatedFraction();
+-                int alpha = (int) (fromAlpha + (toAlpha - fromAlpha) * fraction);
+-                int channel = (int) (fromChannel + (toChannel - fromChannel) * fraction);
+-
+-                setTint(iv, Color.argb(alpha, channel, channel, channel));
++                setTint(iv, (Integer) ArgbEvaluator.getInstance()
++                        .evaluate(fraction, fromColor, toColor));
+             });
+             anim.addListener(new AnimatorListenerAdapter() {
+                 @Override
+@@ -246,14 +239,16 @@ public class QSIconViewImpl extends QSIconView {
+      */
+     public static int getIconColorForState(Context context, int state) {
+         switch (state) {
++            // Xandroid QS theme: tiles are navy/blue in both light and
++            // dark mode, so icons must stay light -- textColorPrimary is
++            // near-black in light theme and vanished on the navy tile.
+             case Tile.STATE_UNAVAILABLE:
+                 return Utils.applyAlpha(QSTileViewImpl.UNAVAILABLE_ALPHA,
+-                        Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary));
++                        context.getColor(R.color.xa_qs_label_inactive));
+             case Tile.STATE_INACTIVE:
+-                return Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary);
++                return context.getColor(R.color.xa_qs_label_inactive);
+             case Tile.STATE_ACTIVE:
+-                return Utils.getColorAttrDefaultColor(context,
+-                        android.R.attr.textColorPrimaryInverse);
++                return context.getColor(R.color.xa_qs_label_active);
+             default:
+                 Log.e("QSIconView", "Invalid state " + state);
+                 return 0;
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
+index 5d1c4f84d352..d7c33d94467c 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
+@@ -85,21 +85,19 @@ open class QSTileViewImpl @JvmOverloads constructor(
+             updateHeight()
+         }
+ 
+-    private val colorActive = Utils.getColorAttrDefaultColor(context,
+-   
