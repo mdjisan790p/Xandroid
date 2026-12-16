@@ -1,3 +1,42 @@
+diff --git a/rw-system.sh b/rw-system.sh
+index a3a42b7..192b909 100644
+--- a/rw-system.sh
++++ b/rw-system.sh
+@@ -1,8 +1,8 @@
+ #!/system/bin/sh
+ 
+-if [ -z "$debug" ] && [ -f /cache/phh-log ];then
++if [ -z "$debug" ];then
+ 	mkdir -p /cache/phh
+-	debug=1 exec sh -x "$(readlink -f -- "$0")" > /cache/phh/logs 2>&1
++	debug=1 exec sh -x "$(readlink -f -- "$0")" > /dev/kmsg 2>&1
+ else
+     # Allow accessing logs from system app
+     # Protected via SELinux for other apps
+@@ -339,15 +339,6 @@ fi
+ mount -o remount,ro /system || true
+ mount -o remount,ro / || true
+ 
+-for part in /dev/block/bootdevice/by-name/oppodycnvbk  /dev/block/platform/bootdevice/by-name/nvdata;do
+-    if [ -b "$part" ];then
+-        oppoName="$(grep -aohE '(RMX|CPH)[0-9]{4}' "$part" |head -n 1)"
+-        if [ -n "$oppoName" ];then
+-            setprop ro.build.overlay.deviceid "$oppoName"
+-        fi
+-    fi
+-done
+-
+ 
+ mkdir -p /mnt/phh/
+ mount -t tmpfs -o rw,nodev,relatime,mode=755,gid=0 none /mnt/phh || true
+@@ -726,7 +717,6 @@ if getprop ro.vendor.build.fingerprint |grep -q -e /ASUS_I006D:;then
+ fi
+ 
+ setprop ctl.stop console
+-dmesg -n 1
+ copyprop() {
+     p="$(getprop "$2")"
+     if [ "$p" ]; then
 diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
 index 999ff97..6a4f0e3 100644
 --- a/sepolicy/file_contexts
@@ -10,3 +49,37 @@ index 999ff97..6a4f0e3 100644
  
  /bt_firmware(/.*)?      u:object_r:bt_firmware_file:s0
  
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+new file mode 100644
+index 0000000..4c258a4
+--- /dev/null
++++ b/BoardConfig.mk
+@@ -0,0 +1 @@
++BUILD_BROKEN_DUP_RULES := true
+diff --git a/crDroid.mk b/crDroid.mk
+new file mode 100644
+index 0000000..bc62899
+--- /dev/null
++++ b/crDroid.mk
+@@ -0,0 +1,21 @@
++$(call inherit-product, vendor/lineage/config/common.mk)
++$(call inherit-product, vendor/lineage/config/common_full.mk)
++$(call inherit-product, vendor/lineage/config/BoardConfigSoong.mk)
++$(call inherit-product, vendor/lineage/config/BoardConfigLineage.mk)
++$(call inherit-product, device/lineage/sepolicy/common/sepolicy.mk)
++-include vendor/lineage/build/core/config.mk
++TARGET_NO_KERNEL_OVERRIDE := true
++TARGET_NO_KERNEL_IMAGE := true
++SELINUX_IGNORE_NEVERALLOWS := true
++TARGET_BOOT_ANIMATION_RES := 1080
++
++TARGET_USES_PREBUILT_VENDOR_SEPOLICY := true
++TARGET_HAS_FUSEBLK_SEPOLICY_ON_VENDOR := true
++
++TARGET_FACE_UNLOCK_SUPPORTED := true
++
++PRODUCT_PACKAGES += \
++    libaptX_encoder \
++    libaptXHD_encoder
++
++

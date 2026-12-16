@@ -50,7 +50,7 @@ if ! is_done patch; then
   cp /tmp/patches-repo/crDroid.mk device/phh/treble/
   (cd device/phh/treble && bash generate.sh crDroid) || die generate
   grep -q BUILD_BROKEN_DUP_RULES device/phh/treble/BoardConfig.mk || echo 'BUILD_BROKEN_DUP_RULES := true' >> device/phh/treble/BoardConfig.mk
-  M=device/phh/treble/treble_arm64_bvN.mk
+  M=device/phh/treble/treble_arm64_bgN.mk
   grep -q 'LINEAGE_BUILD := treble' $M || echo 'LINEAGE_BUILD := treble' >> $M
   grep -q 'vendor/lineage/build/soong' $M || echo 'PRODUCT_SOONG_NAMESPACES += vendor/lineage/build/soong hardware/lineage/interfaces vendor/lineage' >> $M
   rm -rf external/chromium-webview
@@ -61,12 +61,13 @@ cd "$SRC" || die cd
 find vendor/partner_gms -name google.xml -delete 2>/dev/null
 rm -rf vendor/partner_gms/etc/sysconfig vendor/partner_gms/etc/preferred-apps
 [ -f vendor/partner_gms/apps/Velvet/Android.mk ] && sed -i '/usr\/srec/d' vendor/partner_gms/apps/Velvet/Android.mk
+sed -i /SearchLauncherQuickStep/d vendor/partner_gms/products/gms.mk vendor/partner_gms/products/gms_eea_type4c.mk vendor/partner_gms/products/gms_eea_v2_type4c.mk
 export USE_CCACHE=1 CCACHE_DIR=$HOME/ccache CCACHE_MAXSIZE=$CCACHE_MAX CCACHE_COMPRESS=1
 CCACHE_EXEC=$(command -v ccache) || die "ccache not installed"; export CCACHE_EXEC
 ccache -M "$CCACHE_MAX"
 df -h "$HOME" | tail -1; free -g | head -2
 source build/envsetup.sh
-lunch treble_arm64_bvN-userdebug || die lunch
+lunch treble_arm64_bgN-userdebug || die lunch
 build/soong/soong_ui.bash --make-mode -j"$JOBS" systemimage || { tail -n 60 out/error.log; die build; }
 ls -lh out/target/product/*/system.img
 echo "BUILD_DONE. Download the image (scp), then DELETE the Linode: powered-off Linodes are still billed."

@@ -1,0 +1,11 @@
+packages/apps/Settings/res/drawable-nodpi/inosuke_phone.jpg 25647
+vendor/lineage/prebuilt/xandroid/ImsService.apk 4504685
+vendor/lineage/prebuilt/xandroid/ImsServiceEntitlement.apk 5596530
+vendor/lineage/prebuilt/xandroid/TranssionCamera.apk 175981313
+vendor/lineage/prebuilt/xandroid/TrichromeLibrary.apk 78104274
+vendor/lineage/prebuilt/xandroid/ims-common.jar 568413
+vendor/lineage/prebuilt/xandroid/mediatek-ims-base.jar 116245
+vendor/lineage/prebuilt/xandroid/mediatek-ims-common.jar 75013
+vendor/lineage/prebuilt/xandroid/mediatek-ims-extension-plugin.jar 12085
+vendor/lineage/prebuilt/xandroid/mediatek-ims-legacy.jar 2508741
+vendor/lineage/prebuilt/xandroid/mediatek-wfo-legacy.jar 1773801

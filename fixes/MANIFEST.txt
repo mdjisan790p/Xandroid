@@ -1,0 +1,5 @@
+Xandroid VPS source snapshot 2026-12-16 (v9)
+Patches per project vs HEAD, untracked text files included.
+Large patches split: cat X.patch.part* > X.patch
+Projects: device/lineage/sepolicy device/phh/treble frameworks/base hardware/lineage/interfaces lineage-sdk packages/apps/GameSpace packages/apps/Launcher3 packages/apps/Settings packages/apps/crDroidSettings packages/providers/DownloadProvider packages/services/Mms system/core system/sepolicy vendor/addons vendor/lineage vendor/partner_gms
+Binaries excluded (see BINARIES_EXCLUDED.txt): stock APK/JAR prebuilts, GApps APKs, inosuke_phone.jpg

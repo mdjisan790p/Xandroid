@@ -1,0 +1,39 @@
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/LineageGlobalActionsService.java b/lineage/lib/main/java/org/lineageos/platform/internal/LineageGlobalActionsService.java
+index 6a6b74e..49dac5d 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/LineageGlobalActionsService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/LineageGlobalActionsService.java
+@@ -145,6 +145,34 @@ public class LineageGlobalActionsService extends LineageSystemService {
+     @Override
+     public void onBootPhase(int phase) {
+         if (phase == PHASE_BOOT_COMPLETED) {
++            // Xandroid one-time: an old saved power-menu list without
++            // screenshot/lockdown/restart hid the defaults forever
++            // (config_globalActionsList only applies when nothing is
++            // saved). Add the missing defaults once, in master-list
++            // order via saveUserConfig(); later user removals stick.
++            // Lockdown still only shows with a secure lockscreen.
++            try {
++                if (Settings.Secure.getIntForUser(mContentResolver,
++                        "xandroid_power_menu_v8", 0,
++                        UserHandle.USER_CURRENT) == 0) {
++                    populateUserConfig();
++                    boolean changed = false;
++                    for (String action : new String[] {
++                            "screenshot", "lockdown", "restart"}) {
++                        if (!mLocalUserConfig.contains(action)) {
++                            mLocalUserConfig.add(action);
++                            changed = true;
++                        }
++                    }
++                    if (changed) {
++                        saveUserConfig();
++                    }
++                    Settings.Secure.putIntForUser(mContentResolver,
++                            "xandroid_power_menu_v8", 1,
++                            UserHandle.USER_CURRENT);
++                }
++            } catch (Exception ignored) {
++            }
+             populateUserConfig();
+ 
+             mObserver = new GlobalActionsSettingsObserver(mContext, null);

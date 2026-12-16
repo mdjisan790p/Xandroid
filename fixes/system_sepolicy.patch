@@ -1,0 +1,130 @@
+diff --git a/private/genfs_contexts b/private/genfs_contexts
+index 13bfb46e1..389915e19 100644
+--- a/private/genfs_contexts
++++ b/private/genfs_contexts
+@@ -379,3 +379,32 @@ genfscon usbfs / u:object_r:usbfs:s0
+ genfscon binfmt_misc / u:object_r:binfmt_miscfs:s0
+ genfscon bpf / u:object_r:fs_bpf:s0
+ genfscon bpf /tethering u:object_r:fs_bpf_tethering:s0
++# Xandroid: label Mali utilization so SystemUI (platform_app) and
++# GameSpace (system_app) can read GPU %. Stock vendor only labels
++# power_policy/pm_poweroff under mali0 and /sys/kernel/ged as
++# sysfs_ged (mtk_hal_power only), leaving utilization generic sysfs.
++genfscon sysfs /class/misc/mali0/device/utilization u:object_r:sysfs_xandroid_gpu:s0
++genfscon sysfs /devices/platform/soc/13000000.mali/utilization u:object_r:sysfs_xandroid_gpu:s0
++genfscon sysfs /devices/platform/13000000.mali/utilization u:object_r:sysfs_xandroid_gpu:s0
++genfscon sysfs /kernel/ged/hal/gpu_loading u:object_r:sysfs_xandroid_gpu:s0
++# Xandroid OTG: stock OtgObserver runs in system_server (allowed
++# sysfs_switch/sysfs_extcon + vendor sysfs_OTG_*); SystemUI is
++# platform_app (sharedUserId android.uid.systemui, seinfo=platform)
++# with NO allow on generic switch/extcon labels, and vendor
++# file_contexts labels only the platform extcon/OTG_CTL paths
++# (ueventd-dependent). Label every spelling plat-side so the
++# SystemUI poller can read state + write OTG_CTL directly.
++genfscon sysfs /class/switch/otg_state/state u:object_r:sysfs_xandroid_otg:s0
++genfscon sysfs /devices/virtual/switch/otg_state/state u:object_r:sysfs_xandroid_otg:s0
++genfscon sysfs /class/extcon/extcon0/cable.1/state u:object_r:sysfs_xandroid_otg:s0
++genfscon sysfs /devices/platform/extcon_usb/extcon/extcon0/cable.1/state u:object_r:sysfs_xandroid_otg:s0
++genfscon sysfs /devices/platform/odm/odm:tran_battery/OTG_CTL u:object_r:sysfs_xandroid_otg:s0
++# v9: leaf labels alone were useless -- vendor genfscon labels the
++# extcon_usb parent dir sysfs_extcon and platform_app had no dir
++# search on it (v8 avc denied search extcon/extcon_usb), so the
++# SystemUI poller never read host state. Label the parent tree.
++genfscon sysfs /devices/platform/extcon_usb u:object_r:sysfs_xandroid_otg:s0
++genfscon sysfs /class/extcon/extcon0/state u:object_r:sysfs_xandroid_otg:s0
++# Front flash leaf (vendor sysfs_sub_torch_file is a vendor type
++# plat cannot reference; relabel plat-side, longest prefix wins).
++genfscon sysfs /devices/virtual/sub_torch/sub_torch/sub_torch_level u:object_r:sysfs_xandroid_torch:s0
+diff --git a/private/platform_app.te b/private/platform_app.te
+index f746f1cc4..2d9a0ab37 100644
+--- a/private/platform_app.te
++++ b/private/platform_app.te
+@@ -102,6 +102,22 @@ dontaudit platform_app debugfs_tracing:file rw_file_perms;
+ # Allow platform apps to act as Perfetto producers.
+ perfetto_producer(platform_app)
+ 
++# Xandroid: read Mali GPU utilization (AFA/GameSpace)
++allow platform_app sysfs_xandroid_gpu:dir search;
++allow platform_app sysfs_xandroid_gpu:file r_file_perms;
++allow platform_app sysfs_xandroid_gpu:lnk_file read;
++allow platform_app sysfs_xandroid_otg:dir search;
++allow platform_app sysfs_xandroid_otg:file rw_file_perms;
++allow platform_app sysfs_xandroid_otg:lnk_file read;
++allow platform_app sysfs_extcon:dir search;
++allow platform_app sysfs_extcon:file r_file_perms;
++allow platform_app sysfs_xandroid_torch:dir search;
++allow platform_app sysfs_xandroid_torch:file rw_file_perms;
++allow platform_app sysfs_xandroid_torch:lnk_file read;
++# Xandroid daemon channel: OTG request/state, front flash, GPU%
++set_prop(platform_app, xandroid_prop)
++get_prop(platform_app, xandroid_prop)
++
+ ###
+ ### Neverallow rules
+ ###
+diff --git a/private/property.te b/private/property.te
+index 01507d66c..6225764a1 100644
+--- a/private/property.te
++++ b/private/property.te
+@@ -588,6 +588,9 @@ neverallow {
+   -init
+ } default_prop:property_service set;
+ 
++# Xandroid: OTG request/state, front flash, GPU% (daemon <-> UI)
++system_internal_prop(xandroid_prop)
++
+ # Only one of system_property_type and vendor_property_type can be assigned.
+ # Property types having both attributes won't be accessible from anywhere.
+ neverallow domain system_and_vendor_property_type:{file property_service} *;
+diff --git a/private/property_contexts b/private/property_contexts
+index e5a9eb7a3..b5e89e513 100644
+--- a/private/property_contexts
++++ b/private/property_contexts
+@@ -21,6 +21,8 @@ ro.runtime.firstboot    u:object_r:firstboot_prop:s0
+ hw.                     u:object_r:system_prop:s0
+ ro.hw.                  u:object_r:system_prop:s0
+ sys.                    u:object_r:system_prop:s0
++sys.xandroid.           u:object_r:xandroid_prop:s0
++persist.sys.xandroid.   u:object_r:xandroid_prop:s0
+ sys.audio.              u:object_r:audio_prop:s0
+ sys.init.perf_lsm_hooks u:object_r:init_perf_lsm_hooks_prop:s0
+ sys.cppreopt            u:object_r:cppreopt_prop:s0
+diff --git a/private/system_app.te b/private/system_app.te
+index e4d7b217e..ac0967cbf 100644
+--- a/private/system_app.te
++++ b/private/system_app.te
+@@ -176,6 +176,22 @@ perfetto_producer(system_app)
+ # allow system apps to read qemu.hw.mainkeys
+ get_prop(system_app, qemu_hw_prop)
+ 
++# Xandroid: read Mali GPU utilization (AFA/GameSpace)
++allow system_app sysfs_xandroid_gpu:dir search;
++allow system_app sysfs_xandroid_gpu:file r_file_perms;
++allow system_app sysfs_xandroid_gpu:lnk_file read;
++# Xandroid OTG + front flash (Settings USB/Advance pages)
++allow system_app sysfs_xandroid_otg:dir search;
++allow system_app sysfs_xandroid_otg:file rw_file_perms;
++allow system_app sysfs_xandroid_otg:lnk_file read;
++allow system_app sysfs_extcon:dir search;
++allow system_app sysfs_extcon:file r_file_perms;
++allow system_app sysfs_xandroid_torch:dir search;
++allow system_app sysfs_xandroid_torch:file rw_file_perms;
++allow system_app sysfs_xandroid_torch:lnk_file read;
++set_prop(system_app, xandroid_prop)
++get_prop(system_app, xandroid_prop)
++
+ ###
+ ### Neverallow rules
+ ###
+diff --git a/public/file.te b/public/file.te
+index dc788ac6a..2cdd1aebf 100644
+--- a/public/file.te
++++ b/public/file.te
+@@ -604,3 +604,7 @@ type audiohal_data_file, file_type, data_file_type, core_data_file_type;
+ # Should be:
+ #   type apk_data_file, file_type, data_file_type;
+ neverallow fs_type file_type:filesystem associate;
++# Xandroid: Mali GPU utilization node (AFA overlay / GameSpace GPU %)
++type sysfs_xandroid_gpu, fs_type, sysfs_type;
++type sysfs_xandroid_otg, fs_type, sysfs_type;
++type sysfs_xandroid_torch, fs_type, sysfs_type;

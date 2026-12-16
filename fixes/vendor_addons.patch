@@ -1,0 +1,62 @@
+diff --git a/config.mk b/config.mk
+index 061354f..fff7956 100644
+--- a/config.mk
++++ b/config.mk
+@@ -38,10 +38,15 @@ PRODUCT_COPY_FILES += \
+ endif
+ 
+ # Prebuilt packages for device features
++# Xandroid v5: DeviceIntelligenceNetworkPrebuilt (com.google.android.as.oss),
++# DevicePersonalizationPrebuiltPixel2020 (com.google.android.as) and
++# SettingsIntelligenceGooglePrebuilt (com.google.android.settings.intelligence)
++# removed - stock X669C has none of them and they kept stopping on device.
++# TurboPrebuilt kept: stock has com.google.android.apps.turbo.
++# AOSP SettingsIntelligence (com.android.settings.intelligence, as in stock)
++# is restored via vendor/lineage/config/common.mk; the Google prebuilt was
++# overriding it (overrides: ["SettingsIntelligence"] in its Android.bp).
+ PRODUCT_PACKAGES += \
+-    DeviceIntelligenceNetworkPrebuilt \
+-    DevicePersonalizationPrebuiltPixel2020 \
+-    SettingsIntelligenceGooglePrebuilt \
+     TurboPrebuilt
+ 
+ ifneq ($(TARGET_DOESNT_LIKE_FLIPENDO),true)
+diff --git a/overlay/common/packages/apps/Settings/res/values/config.xml b/overlay/common/packages/apps/Settings/res/values/config.xml
+index 08d23a3..59616e8 100755
+--- a/overlay/common/packages/apps/Settings/res/values/config.xml
++++ b/overlay/common/packages/apps/Settings/res/values/config.xml
+@@ -18,6 +18,6 @@
+ 
+     <!-- Settings intelligence package name -->
+     <string name="config_settingsintelligence_package_name" translatable="false">
+-        com.google.android.settings.intelligence
++        com.android.settings.intelligence
+     </string>
+ </resources>
+diff --git a/prebuilt/product/etc/sysconfig/google.xml b/prebuilt/product/etc/sysconfig/google.xml
+index 082850e..4e50f0c 100755
+--- a/prebuilt/product/etc/sysconfig/google.xml
++++ b/prebuilt/product/etc/sysconfig/google.xml
+@@ -92,20 +92,8 @@
+     <backup-transport-whitelisted-service
+         service="com.google.android.gms/.backup.component.D2dTransportService" />
+ 
+-    <!-- Specify the explicit set of other applications that AI services are allowed to
+-         interact with, including the providers that back the implementation of the APIs
+-         provided by the package. -->
+-    <allow-association target="com.google.android.as" allowed="com.android.bluetooth" />
+-    <allow-association target="com.google.android.as" allowed="com.android.providers.contacts" />
+-    <allow-association target="com.google.android.as" allowed="com.android.providers.media" />
+-    <allow-association target="com.google.android.as" allowed="com.android.providers.telephony" />
+-    <allow-association target="com.google.android.as" allowed="com.android.systemui" />
+-    <allow-association target="com.google.android.as" allowed="com.google.android.providers.media.module" />
+-    <!-- AI services can bind to its open-source network component. -->
+-    <allow-association target="com.google.android.as" allowed="com.google.android.as.oss" />
+-
+-    <!-- AI services open-source network component can only bind back to the core package. -->
+-    <allow-association target="com.google.android.as.oss" allowed="com.google.android.as" />
++    <!-- Xandroid v5: com.google.android.as / .as.oss removed; their allow-association entries dropped. -->
++
+ 
+     <!-- Specify the explicit set of other applications whose app data directories are
+         accessible by other applications. -->

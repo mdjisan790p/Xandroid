@@ -1,0 +1,34 @@
+diff --git a/libcutils/ashmem-dev.cpp b/libcutils/ashmem-dev.cpp
+index 3045b69ab..4f99851d7 100644
+--- a/libcutils/ashmem-dev.cpp
++++ b/libcutils/ashmem-dev.cpp
+@@ -393,8 +393,7 @@ int ashmem_create_region(const char* name, size_t size) {
+ static int memfd_set_prot_region(int fd, int prot) {
+     int seals = fcntl(fd, F_GET_SEALS);
+     if (seals == -1) {
+-        ALOGE("memfd_set_prot_region(%d, %d): F_GET_SEALS failed: %s
+-", fd, prot, strerror(errno));
++        ALOGE("memfd_set_prot_region(%d, %d): F_GET_SEALS failed: %s\n", fd, prot, strerror(errno));
+         return -1;
+     }
+ 
+@@ -403,8 +402,7 @@ static int memfd_set_prot_region(int fd, int prot) {
+          * has been previously marked as read-only before, if so return error
+          */
+         if (seals & F_SEAL_FUTURE_WRITE) {
+-            ALOGE("memfd_set_prot_region(%d, %d): region is write protected
+-", fd, prot);
++            ALOGE("memfd_set_prot_region(%d, %d): region is write protected\n", fd, prot);
+             errno = EINVAL;  // inline with ashmem error code, if already in
+                              // read-only mode
+             return -1;
+@@ -414,8 +412,7 @@ static int memfd_set_prot_region(int fd, int prot) {
+ 
+     /* We would only allow read-only for any future file operations */
+     if (fcntl(fd, F_ADD_SEALS, F_SEAL_FUTURE_WRITE | F_SEAL_SEAL) == -1) {
+-        ALOGE("memfd_set_prot_region(%d, %d): F_SEAL_FUTURE_WRITE | F_SEAL_SEAL seal failed: %s
+-",
++        ALOGE("memfd_set_prot_region(%d, %d): F_SEAL_FUTURE_WRITE | F_SEAL_SEAL seal failed: %s\n",
+               fd, prot, strerror(errno));
+         return -1;
+     }
