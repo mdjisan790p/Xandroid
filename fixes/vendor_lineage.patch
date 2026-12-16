@@ -1,3 +1,42 @@
+diff --git a/config/common.mk b/config/common.mk
+index 7f271a6..b602c69 100644
+--- a/config/common.mk
++++ b/config/common.mk
+@@ -290,3 +290,34 @@ PRODUCT_PROPERTY_OVERRIDES += \
+     ro.config.special_music_vol_default=13 \
+     persist.vendor.audiohal.besloudness_state=1 \
+     ro.audio.silent=0
++
++# Xandroid v3 stock apps
++# v4: com.mediatek.ims kept for VoLTE, re-signed with platform key (stock sig mismatched android.uid.phone).
++# Stock entitlement dropped: duplicate package of AOSP ImsServiceEntitlement (v32, platform) already in product.
++# v4: XATrichromeLibrary removed - duplicate of partner TrichromeLibrary; stock 105 copied over partner arm64 to match stock Chrome/WebView 105.
++PRODUCT_PACKAGES += XATranssionCamera XAImsService
++# Xandroid v5: AOSP SettingsIntelligence (com.android.settings.intelligence,
++# same package as stock TranSettingsIntelligenceApk). Also in
++# handheld_product.mk, listed here explicitly so removing the Google
++# prebuilt (which overrode it) cannot leave Settings search without it.
++PRODUCT_PACKAGES += SettingsIntelligence
++PRODUCT_COPY_FILES += \
++    vendor/lineage/prebuilt/xandroid/mediatek-ims-base.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/mediatek-ims-base.jar \
++    vendor/lineage/prebuilt/xandroid/mediatek-ims-common.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/mediatek-ims-common.jar \
++    vendor/lineage/prebuilt/xandroid/mediatek-ims-legacy.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/mediatek-ims-legacy.jar \
++    vendor/lineage/prebuilt/xandroid/mediatek-ims-extension-plugin.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/mediatek-ims-extension-plugin.jar \
++    vendor/lineage/prebuilt/xandroid/mediatek-wfo-legacy.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/mediatek-wfo-legacy.jar \
++    vendor/lineage/prebuilt/xandroid/com.mediatek.ims.libraries.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/com.mediatek.ims.libraries.xml \
++    vendor/lineage/prebuilt/xandroid/privapp-permissions-xandroid-ims.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-xandroid-ims.xml \
++    vendor/lineage/prebuilt/xandroid/privapp-permissions-xandroid.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-xandroid.xml \
++    vendor/lineage/prebuilt/xandroid/default-permissions-xandroid.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/default-permissions/default-permissions-xandroid.xml
++PRODUCT_PROPERTY_OVERRIDES += persist.sys.usb.config=mtp
++PRODUCT_COPY_FILES += vendor/lineage/prebuilt/common/etc/init/init.xandroid-mode.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.xandroid-mode.rc vendor/lineage/prebuilt/common/etc/init/init.xandroid-log.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.xandroid-log.rc vendor/lineage/prebuilt/common/etc/init/xandroid-otg-gpu.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/xandroid-otg-gpu.sh vendor/lineage/prebuilt/common/etc/init/xandroid-boot-log.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/xandroid-boot-log.sh
++PRODUCT_BROKEN_VERIFY_USES_LIBRARIES := true
++
++# Xandroid: stock TranssionCamera (com.transsion.camera, XATranssionCamera
++# above) is THE camera; AOSP Camera2 from handheld_product.mk only showed
++# as a duplicate Camera in the drawer. common.mk is inherited after
++# handheld_product.mk in treble_arm64_bgN, so filter it out here.
++# Camera intent still resolves to TranssionCamera.
++PRODUCT_PACKAGES := $(filter-out Camera2,$(PRODUCT_PACKAGES))
 diff --git a/config/data_only.mk b/config/data_only.mk
 index 5ff877c..77256e5 100644
 --- a/config/data_only.mk
@@ -21,3 +60,725 @@ index 6adf48d..fa6374d 100644
  
  # Telephony packages
  PRODUCT_PACKAGES += \
+diff --git a/overlay/common/frameworks/base/core/res/res/values/config.xml b/overlay/common/frameworks/base/core/res/res/values/config.xml
+index 368fb36..e4f74fa 100644
+--- a/overlay/common/frameworks/base/core/res/res/values/config.xml
++++ b/overlay/common/frameworks/base/core/res/res/values/config.xml
+@@ -54,7 +54,7 @@
+         <item>com.android.phone</item>
+         <item>com.android.networkstack.tethering</item>
+         <item>com.android.systemui</item>
+-        <item>com.google.android.settings.intelligence</item>
++        <item>com.android.settings.intelligence</item>
+         <item>com.crdroid.faceunlock</item>
+         <item>com.qualcomm.qti.cne</item>
+         <item>com.shannon.imsservice</item>
+@@ -263,7 +263,7 @@
+     </string-array>
+ 
+     <!-- Colon separated list of package names that should be granted Notification Listener access -->
+-    <string name="config_defaultListenerAccessPackages" translatable="false">com.android.launcher3:com.google.android.apps.nexuslauncher:com.google.android.setupwizard:com.google.android.apps.pixelmigrate:com.google.android.as</string>
++    <string name="config_defaultListenerAccessPackages" translatable="false">com.android.launcher3:com.google.android.apps.nexuslauncher:com.google.android.setupwizard:com.google.android.apps.pixelmigrate</string>
+ 
+     <!-- Apps that are authorized to access shared accounts, overridden by product overlays -->
+     <string name="config_appsAuthorizedForSharedAccounts" translatable="false">;com.android.vending;com.android.settings;</string>
+@@ -327,7 +327,7 @@
+     <string name="config_defaultAutofillService" translatable="false">com.google.android.gms/.autofill.service.AutofillService</string>
+ 
+     <!-- Colon separated list of package names that should be granted DND access -->
+-    <string name="config_defaultDndAccessPackages" translatable="false">com.google.android.gms:com.google.android.GoogleCamera:com.google.intelligence.sense:com.google.android.settings.intelligence:com.google.android.dialer</string>
++    <string name="config_defaultDndAccessPackages" translatable="false">com.google.android.gms:com.google.android.GoogleCamera:com.android.settings.intelligence:com.google.android.dialer</string>
+ 
+     <!-- Flag indicating whether we should enable smart battery. -->
+     <bool name="config_smart_battery_available">true</bool>
+@@ -349,19 +349,19 @@
+     <string name="config_batterySaverScheduleProvider">com.google.android.apps.turbo</string>
+ 
+     <!-- Recents text and image selection for Pixel Launcher (not supported by Launcher3) -->
+-    <string name="config_defaultContentSuggestionsService" translatable="false">com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiContentSuggestionsService</string>
++    <string name="config_defaultContentSuggestionsService" translatable="false"></string>
+ 
+     <!-- Live Captions provided by Google's Device Personalization Service package  -->
+-    <string name="config_defaultSystemCaptionsManagerService">com.google.android.as/com.google.android.apps.miphone.aiai.captions.SystemCaptionsManagerService</string>
+-    <string name="config_defaultSystemCaptionsService">com.google.android.as/com.google.android.apps.miphone.aiai.captions.CaptionsService</string>
++    <string name="config_defaultSystemCaptionsManagerService"></string>
++    <string name="config_defaultSystemCaptionsService"></string>
+ 
+     <!-- Assign roles to AiAi and exempt it from privacy indicators -->
+-    <string name="config_systemAmbientAudioIntelligence">com.google.android.as</string>
+-    <string name="config_systemAudioIntelligence">com.google.android.as</string>
+-    <string name="config_systemNotificationIntelligence">com.google.android.as</string>
+-    <string name="config_systemTextIntelligence">com.google.android.as</string>
+-    <string name="config_systemUiIntelligence">com.google.android.as</string>
+-    <string name="config_systemVisualIntelligence">com.google.android.as</string>
++    <string name="config_systemAmbientAudioIntelligence"></string>
++    <string name="config_systemAudioIntelligence"></string>
++    <string name="config_systemNotificationIntelligence"></string>
++    <string name="config_systemTextIntelligence"></string>
++    <string name="config_systemUiIntelligence"></string>
++    <string name="config_systemVisualIntelligence"></string>
+ 
+     <!-- the number of the max cached processes in the system. -->
+     <integer name="config_customizedMaxCachedProcesses">64</integer>
+@@ -373,16 +373,16 @@
+          This service must be trusted, as it can be activated without explicit consent of the user.
+          Example: "com.android.intelligence/.AppPredictionService"
+     -->
+-    <string name="config_defaultAppPredictionService">com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiPredictionService</string>
++    <string name="config_defaultAppPredictionService"></string>
+ 
+     <!-- Component name that should be granted Notification Assistant access -->
+-    <string name="config_defaultAssistantAccessComponent">com.google.android.as/com.google.android.apps.miphone.aiai.common.notification.service.AiAiNotificationAssistantService</string>
++    <string name="config_defaultAssistantAccessComponent">android.ext.services/android.ext.services.notification.Assistant</string>
+ 
+     <!-- The component name for the default system attention service.
+          This service must be trusted, as it can be activated without explicit consent of the user.
+          See android.attention.AttentionManagerService.
+     -->
+-    <string name="config_defaultAttentionService">com.google.android.as/com.google.android.apps.miphone.aiai.attention.service.AiAiAttentionService</string>
++    <string name="config_defaultAttentionService"></string>
+ 
+     <!-- The package name for the system's augmented autofill service.
+          This service must be trusted, as it can be activated without explicit consent of the user.
+@@ -390,7 +390,7 @@
+          disabled.
+          Example: "com.android.augmentedautofill/.AugmentedAutofillService"
+     -->
+-    <string name="config_defaultAugmentedAutofillService">com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService</string>
++    <string name="config_defaultAugmentedAutofillService"></string>
+ 
+     <!-- The package name for the system's content capture service.
+          This service must be trusted, as it can be activated without explicit consent of the user.
+@@ -398,7 +398,7 @@
+          disabled.
+          Example: "com.android.contentcapture/.ContentcaptureService"
+     -->
+-    <string name="config_defaultContentCaptureService">com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiContentCaptureService</string>
++    <string name="config_defaultContentCaptureService"></string>
+ 
+     <!-- The package name for the OEM custom system textclassifier service.
+          This service must be trusted, as it can be activated without explicit consent of the user.
+@@ -408,7 +408,7 @@
+ 
+          See android.view.textclassifier.TextClassificationManager.
+     -->
+-    <string name="config_defaultTextClassifierPackage">com.google.android.as</string>
++    <string name="config_defaultTextClassifierPackage"></string>
+ 
+     <!-- The package name for the system's smartspace service.
+      This service returns smartspace results.
+@@ -417,7 +417,7 @@
+      If no service with the specified name exists on the device, smartspace will be disabled.
+      Example: "com.android.intelligence/.SmartspaceService"
+     -->
+-    <string name="config_defaultSmartspaceService">com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiSmartspaceService</string>
++    <string name="config_defaultSmartspaceService"></string>
+ 
+     <!-- Control the default night mode to use when there is no other mode override set.
+          One of the following values (see UiModeManager.java):
+@@ -521,4 +521,16 @@
+     <integer name="config_respectsActivityMinWidthHeightMultiWindow">-1</integer>
+     <!-- 2 = nav bar never forced opaque over freeform windows. -->
+     <integer name="config_navBarOpacityMode">2</integer>
++
++    <!-- Xandroid (Hot 30i X669C, no hardware keys): gesture navigation
++         is the stock default and must be the ROM default too. Base
++         config is showNavigationBar=false + navBarInteractionMode=0
++         (3-button), so a fresh/reset DSU userdata had NO pill and dead
++         home/recents unless the stock vendor overlay or a carried-over
++         user overlay state saved it (v7 test). Setting the base values
++         here makes gestural the default; Settings navigation-mode
++         switch still works because its overlays
++         (NavigationBarMode3ButtonOverlay etc.) override this base. -->
++    <bool name="config_showNavigationBar">true</bool>
++    <integer name="config_navBarInteractionMode">2</integer>
+ </resources>
+diff --git a/overlay/common/frameworks/base/core/res/res/values/vendor_allowed_personal_apps_org_owned_device.xml b/overlay/common/frameworks/base/core/res/res/values/vendor_allowed_personal_apps_org_owned_device.xml
+index fffe52b..96cf0d8 100644
+--- a/overlay/common/frameworks/base/core/res/res/values/vendor_allowed_personal_apps_org_owned_device.xml
++++ b/overlay/common/frameworks/base/core/res/res/values/vendor_allowed_personal_apps_org_owned_device.xml
+@@ -30,7 +30,6 @@
+         <item>com.google.android.dialer</item>
+         <item>com.google.android.apps.messaging</item>
+         <item>com.google.android.setupwizard</item>
+-        <item>com.google.android.settings.intelligence</item>
+         <item>com.android.settings.intelligence</item>
+         <item>com.google.android.documentsui</item>
+         <item>com.google.android.apps.nbu.files</item>
+diff --git a/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_device.xml b/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_device.xml
+index 1c15cf2..e0eb89d 100644
+--- a/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_device.xml
++++ b/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_device.xml
+@@ -38,7 +38,6 @@
+         <item>com.google.android.apps.wellbeing</item>
+         <item>com.google.android.GoogleCamera</item>
+         <item>com.google.android.apps.nexuslauncher</item>
+-        <item>com.google.android.settings.intelligence</item>
+         <item>com.android.settings.intelligence</item>
+         <item>com.google.android.documentsui</item>
+         <item>com.google.android.apps.nbu.files</item>
+diff --git a/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_profile.xml b/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_profile.xml
+index 4c89108..d42910e 100644
+--- a/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_profile.xml
++++ b/overlay/common/frameworks/base/core/res/res/values/vendor_required_apps_managed_profile.xml
+@@ -38,7 +38,6 @@
+         <item>com.google.android.netgrapher</item>
+         <item>com.android.ramdump</item>
+         <item>com.google.android.volta</item>
+-        <item>com.google.android.as</item>
+         <item>com.google.mds</item>
+     </string-array>
+ </resources>
+diff --git a/overlay/common/lineage-sdk/lineage/res/res/values/config.xml b/overlay/common/lineage-sdk/lineage/res/res/values/config.xml
+index 276f5ad..c34c6ec 100644
+--- a/overlay/common/lineage-sdk/lineage/res/res/values/config.xml
++++ b/overlay/common/lineage-sdk/lineage/res/res/values/config.xml
+@@ -27,10 +27,5 @@
+         <item>com.google.android.gms/com.google.android.gms.update.SystemUpdateActivity</item>
+         <item>com.google.android.gms/com.google.android.gms.update.SystemUpdateGcmTaskService</item>
+         <item>com.google.android.gms/com.google.android.gms.update.SystemUpdateService</item>
+-        <item>com.google.android.as/com.google.intelligence.sense.ambientmusic.AmbientMusicSettingsActivity</item>
+-        <item>com.google.android.as/com.google.intelligence.sense.ambientmusic.AmbientMusicSetupWizardActivity</item>
+-        <item>com.google.android.as/com.google.intelligence.sense.ambientmusic.AmbientMusicNotificationsSettingsActivity</item>
+-        <item>com.google.android.as/com.google.intelligence.sense.ambientmusic.history.HistoryContentProvider</item>
+-        <item>com.google.android.as/com.google.intelligence.sense.ambientmusic.history.HistoryActivity</item>
+     </string-array>
+ </resources>
+diff --git a/prebuilt/common/etc/init/init.xandroid-mode.rc b/prebuilt/common/etc/init/init.xandroid-mode.rc
+index 1771979..a8c0ad5 100644
+--- a/prebuilt/common/etc/init/init.xandroid-mode.rc
++++ b/prebuilt/common/etc/init/init.xandroid-mode.rc
+@@ -122,3 +122,25 @@ on property:persist.sys.xandroid.ram=game
+     write /proc/sys/vm/swappiness 60
+     write /proc/sys/vm/vfs_cache_pressure 150
+     write /proc/sys/vm/drop_caches 1
++
++# Xandroid front flash + OTG nodes: writable for SystemUI (vendor init
++# already chmods 0666 + vendor sepolicy allows system_app; belt only)
++on boot
++    chmod 0666 /sys/devices/virtual/sub_torch/sub_torch/sub_torch_level
++    # Xandroid AFA/GameSpace GPU %: Mali utilization readable (DAC belt;
++    # SELinux label sysfs_xandroid_gpu is the real gate). Absent node
++    # fails silently in init, AFA then honestly shows GPU --.
++    chmod 0444 /sys/class/misc/mali0/device/utilization
++    chmod 0444 /sys/devices/platform/soc/13000000.mali/utilization
++    chmod 0666 /sys/devices/platform/odm/odm:tran_battery/OTG_CTL
++    chmod 0666 /sys/devices/platform/extcon_usb/extcon/extcon0/cable.1/state
++
++# Xandroid OTG power + GPU% root fallback daemon (see script header).
++service xa_otg_gpu /system/bin/sh /system/bin/xandroid-otg-gpu.sh
++    user root
++    group root system
++    seclabel u:r:phhsu_daemon:s0
++    disabled
++
++on property:sys.boot_completed=1
++    start xa_otg_gpu
+diff --git a/prebuilt/common/etc/init/init.xandroid-log.rc b/prebuilt/common/etc/init/init.xandroid-log.rc
+new file mode 100644
+index 0000000..a0766d1
+--- /dev/null
++++ b/prebuilt/common/etc/init/init.xandroid-log.rc
+@@ -0,0 +1,21 @@
++on post-fs
++    mkdir /metadata/xalog 0777 root root
++    start xa_logcat
++
++service xa_logcat /system/bin/logcat -b all -v threadtime -f /metadata/xalog/boot.log -r 2048 -n 3
++    user root
++    group root log
++    seclabel u:r:phhsu_daemon:s0
++    oneshot
++    disabled
++
++# Xandroid boot logger: after boot, auto-collect acore/OTG/GPU/
++# nav/QS logs to Download/log.log, append every 30s (script).
++service xa_boot_log /system/bin/sh /system/bin/xandroid-boot-log.sh
++    user root
++    group root system log
++    seclabel u:r:phhsu_daemon:s0
++    disabled
++
++on property:sys.boot_completed=1
++    start xa_boot_log
+diff --git a/prebuilt/common/etc/init/xandroid-boot-log.sh b/prebuilt/common/etc/init/xandroid-boot-log.sh
+new file mode 100755
+index 0000000..cabafb5
+--- /dev/null
++++ b/prebuilt/common/etc/init/xandroid-boot-log.sh
+@@ -0,0 +1,86 @@
++#!/system/bin/sh
++# Xandroid boot logger (init service xa_boot_log, root,
++# seclabel u:r:phhsu_daemon:s0 permissive).
++# Operator request: no manual log hunting. After boot_completed,
++# collect everything needed to fix acore / OTG / GPU / navigation
++# / QS into Download/log.log automatically, then keep appending a
++# snapshot + new filtered log lines every 30s. He just sends the
++# file. Writing via /data/media/0/Download (the real backing dir
++# of /sdcard/Download) avoids FUSE restrictions for root; the file
++# shows up in the Download folder normally.
++DIR=/data/media/0/Download
++LOG=$DIR/log.log
++FILTER='acore|AndroidRuntime|FATAL EXCEPTION|Process: |Xandroid|OTG|otg|extcon|USB|usb|mali|Mali|GPU|gpu|ged|navigation|Navigation|gesture|Gesture|QuickSettings|StatusBar|SystemUI|phh|Treble'
++NODES="/sys/devices/platform/odm/odm:tran_battery/OTG_CTL /sys/class/switch/otg_state/state /sys/class/extcon/extcon0/cable.1/state /sys/devices/platform/extcon_usb/extcon/extcon0/cable.1/state /sys/class/extcon/extcon0/state /sys/devices/virtual/sub_torch/sub_torch/sub_torch_level /sys/class/misc/mali0/device/utilization /sys/devices/platform/soc/13000000.mali/utilization /sys/devices/platform/13000000.mali/utilization /sys/kernel/ged/hal/gpu_loading /sys/kernel/debug/ged/hal/gpu_utilization /proc/ged/hal/gpu_loading /sys/class/power_supply/battery/capacity /sys/class/power_supply/battery/status"
++
++# Wait for userdata/media (max ~5 min), boot_completed already set.
++i=0
++while [ ! -d /data/media/0 ] && [ "$i" -lt 60 ]; do sleep 5; i=$((i+1)); done
++mkdir -p "$DIR" 2>/dev/null
++chown 1023:1023 "$DIR" 2>/dev/null
++chmod 0775 "$DIR" 2>/dev/null
++touch "$LOG" 2>/dev/null
++chown 1023:1023 "$LOG" 2>/dev/null
++chmod 0666 "$LOG" 2>/dev/null
++
++# Cap size: keep newest ~10MB once past ~30MB.
++cap() {
++  sz=$(stat -c %s "$LOG" 2>/dev/null)
++  case "$sz" in ''|*[!0-9]*) return ;; esac
++  if [ "$sz" -gt 31457280 ]; then
++    tail -c 10485760 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
++    chown 1023:1023 "$LOG" 2>/dev/null; chmod 0666 "$LOG" 2>/dev/null
++  fi
++}
++
++snapshot() {
++  echo "===== snapshot $(date '+%Y-%m-%d %H:%M:%S') uptime=$(cat /proc/uptime 2>/dev/null) ====="
++  echo "-- settings: user_setup_complete=$(settings get secure user_setup_complete 2>/dev/null) navigation_mode=$(settings get secure navigation_mode 2>/dev/null) qs_tiles=$(settings get secure sysui_qs_tiles 2>/dev/null)"
++  echo "-- props (filtered):"
++  getprop 2>/dev/null | grep -iE 'xandroid|navigation|boot_completed|usb|otg|gpu|model|fingerprint|build\.version|setup'
++  echo "-- nodes:"
++  for n in $NODES; do
++    if [ -e "$n" ]; then echo "$n = $(cat "$n" 2>/dev/null) [$(ls -lZ "$n" 2>/dev/null)]"
++    else echo "$n = ABSENT"; fi
++  done
++  echo "-- acore/systemui processes:"
++  ps -A 2>/dev/null | grep -iE 'acore|systemui|gamespace|launcher'
++  echo "-- usb devices:"; ls /sys/bus/usb/devices/ 2>/dev/null
++}
++
++{
++  echo "########## Xandroid boot log start $(date '+%Y-%m-%d %H:%M:%S') ##########"
++  echo "model=$(getprop ro.product.model) device=$(getprop ro.product.device) build=$(getprop ro.build.display.id) fingerprint=$(getprop ro.build.fingerprint)"
++  snapshot
++  echo "===== dumpsys usb ====="; dumpsys usb 2>/dev/null | head -n 120
++  echo "===== logcat crash buffer (full) ====="; logcat -d -b crash -v threadtime 2>/dev/null
++  echo "===== logcat main/system/events filtered (tail 3000) ====="
++  logcat -d -b main,system,events -v threadtime 2>/dev/null | grep -iE "$FILTER" | tail -n 3000
++  echo "===== dmesg filtered (tail 400) ====="
++  dmesg 2>/dev/null | grep -iE 'usb|otg|extcon|mali|gpu|ged|acore|avc:' | tail -n 400
++  echo "===== dmesg tail 200 ====="; dmesg 2>/dev/null | tail -n 200
++} >> "$LOG" 2>&1
++chmod 0666 "$LOG" 2>/dev/null
++log -t XandroidBootLog "initial dump written to $LOG"
++
++last=$(date '+%m-%d %H:%M:%S.000')
++cycle=0
++while true; do
++  sleep 30
++  cycle=$((cycle+1))
++  now=$(date '+%m-%d %H:%M:%S.000')
++  {
++    snapshot
++    echo "===== new logcat since $last (crash full + filtered) ====="
++    logcat -d -b crash -v threadtime -T "$last" 2>/dev/null
++    logcat -d -b main,system,events -v threadtime -T "$last" 2>/dev/null | grep -iE "$FILTER"
++    if [ $((cycle % 10)) -eq 0 ]; then
++      echo "===== dmesg filtered tail 200 ====="
++      dmesg 2>/dev/null | grep -iE 'usb|otg|extcon|mali|gpu|ged|acore|avc:' | tail -n 200
++      echo "===== dumpsys usb ====="; dumpsys usb 2>/dev/null | head -n 120
++    fi
++  } >> "$LOG" 2>&1
++  chmod 0666 "$LOG" 2>/dev/null
++  cap
++  last=$now
++done
+diff --git a/prebuilt/common/etc/init/xandroid-otg-gpu.sh b/prebuilt/common/etc/init/xandroid-otg-gpu.sh
+new file mode 100755
+index 0000000..6e9266c
+--- /dev/null
++++ b/prebuilt/common/etc/init/xandroid-otg-gpu.sh
+@@ -0,0 +1,202 @@
++#!/system/bin/sh
++# Xandroid root daemon (init service xa_otg_gpu,
++# seclabel u:r:phhsu_daemon:s0 permissive, user root).
++#
++# OTG: stock TranBatteryServiceExtImpl$OtgObserver (system_server,
++# transsion-services.jar dexdump) is uevent-driven on
++# DEVPATH=/devices/virtual/switch/otg_state and
++# /devices/platform/extcon_usb/extcon/extcon0, reads
++# cable.1/state and writes OTG_CTL. crDroid has no such service.
++# v8 evidence: extcon cable.1/USB-HOST stayed 0 and switch ABSENT
++# for the whole session, even while the manual USB switch held
++# OTG_CTL=1 -- so on this GSI the kernel ID-pin path never raises
++# host state before VBUS (chicken-and-egg), and SystemUI
++# (platform_app) cannot even traverse sysfs_extcon dirs.
++# This daemon is therefore the OTG authority:
++#   * OTG is manual only: user enables it on the Settings USB
++#     page (sys.xandroid.otg_request=1). No plug popup and no
++#     auto-power on cable attach.
++#   * While on, a connected USB host device keeps VBUS powered
++#     indefinitely. With no device connected for a continuous
++#     10 minutes, VBUS auto-offs and the request/switch clears.
++#     The idle timer starts at switch-on or at device detach,
++#     and resets whenever a device is connected.
++#   * charging (USB/AC online) or battery <=5 -> refuse/cut
++#     idle power, never fight a charger/PC port;
++#   * user disables (request=0) -> cut power immediately.
++# State is published as sys.xandroid.otg_state:
++#   off|waiting|host|none|charging|lowbatt
++# sys.xandroid.otg_idle_remaining is seconds until auto-off
++# while waiting, otherwise -1.
++# Front flash: tile/Settings set sys.xandroid.front_flash
++# (0/2); daemon writes sub_torch_level as root (direct
++# platform_app write threw on every click in v8 despite 0666 +
++# vendor file allow) and publishes the readback as
++# sys.xandroid.front_flash_state.
++# GPU: publishes sys.xandroid.gpu_util from nodes apps cannot
++# read; -1 when unreadable (UI honestly shows --).
++OTG_CTL=/sys/devices/platform/odm/odm:tran_battery/OTG_CTL
++SUB_TORCH=/sys/devices/virtual/sub_torch/sub_torch/sub_torch_level
++STATE_NODES="/sys/class/switch/otg_state/state /sys/class/extcon/extcon0/cable.1/state /sys/devices/platform/extcon_usb/extcon/extcon0/cable.1/state /sys/class/extcon/extcon0/state"
++GPU_NODES="/sys/class/misc/mali0/device/utilization /sys/devices/platform/soc/13000000.mali/utilization /sys/devices/platform/13000000.mali/utilization /sys/kernel/ged/hal/gpu_loading /sys/kernel/debug/ged/hal/gpu_utilization /d/ged/hal/gpu_utilization /proc/ged/hal/gpu_loading /proc/ged/hal/gpu_utilization"
++IDLE_SECS=600
++echo 0 > "$OTG_CTL" 2>/dev/null
++setprop sys.xandroid.otg_state off
++setprop sys.xandroid.otg_idle_remaining -1
++log -t XandroidOtgGpu "daemon start"
++prev_gpu=-2
++prev_ff=-1
++prev_state=""
++prev_remaining=-2
++powered=0
++idle_since=0
++
++publish_state() {
++  if [ "$1" != "$prev_state" ]; then
++    setprop sys.xandroid.otg_state "$1"
++    log -t XandroidOtgGpu "otg_state=$1 powered=$powered connected=$connected"
++    prev_state=$1
++  fi
++}
++power_on() {
++  echo 1 > "$OTG_CTL" 2>/dev/null
++  powered=1
++  log -t XandroidOtgGpu "OTG_CTL=1 readback=$(cat $OTG_CTL 2>/dev/null)"
++}
++power_off() {
++  echo 0 > "$OTG_CTL" 2>/dev/null
++  powered=0
++  idle_since=0
++  log -t XandroidOtgGpu "OTG_CTL=0 readback=$(cat $OTG_CTL 2>/dev/null)"
++}
++charging() {
++  [ "$(cat /sys/class/power_supply/usb/online 2>/dev/null)" = "1" ] && return 0
++  [ "$(cat /sys/class/power_supply/ac/online 2>/dev/null)" = "1" ] && return 0
++  return 1
++}
++low_batt() {
++  cap=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)
++  [ -n "$cap" ] && [ "$cap" -le 5 ] 2>/dev/null
++}
++device_connected() {
++  for n in $STATE_NODES; do
++    v=$(cat "$n" 2>/dev/null)
++    case "$v" in
++      *USB-HOST=1*|1) return 0 ;;
++    esac
++  done
++  # Host state stayed 0 on this GSI even with VBUS held on (v8
++  # log), so also trust real enumeration: any non-hub device on
++  # the USB bus counts as connected.
++  for d in /sys/bus/usb/devices/[0-9]*-[0-9]*; do
++    [ -f "$d/idVendor" ] || continue
++    [ "$(cat "$d/bDeviceClass" 2>/dev/null)" != "09" ] && return 0
++  done
++  return 1
++}
++publish_remaining() {
++  if [ "$1" != "$prev_remaining" ]; then
++    setprop sys.xandroid.otg_idle_remaining "$1"
++    prev_remaining=$1
++  fi
++}
++clear_request() {
++  setprop sys.xandroid.otg_request 0
++  settings put global otg_mode 0 >/dev/null 2>&1 &
++}
++front_flash() {
++  ff=$(getprop sys.xandroid.front_flash)
++  case "$ff" in 0|1|2) ;; *) return ;; esac
++  if [ "$ff" != "$prev_ff" ]; then
++    echo "$ff" > "$SUB_TORCH" 2>/dev/null
++    rb=$(cat "$SUB_TORCH" 2>/dev/null)
++    setprop sys.xandroid.front_flash_state "$rb"
++    log -t XandroidOtgGpu "front_flash=$ff readback=$rb"
++    prev_ff=$ff
++  fi
++}
++
++while true; do
++  connected=0
++  device_connected && connected=1
++  req=$(getprop sys.xandroid.otg_request)
++  now=$(date +%s)
++
++  if [ "$req" = "1" ]; then
++    if [ "$powered" = "0" ]; then
++      if charging; then
++        log -t XandroidOtgGpu "OTG refused: charging"
++        clear_request
++        publish_state charging
++      elif low_batt; then
++        log -t XandroidOtgGpu "OTG refused: battery <=5"
++        clear_request
++        publish_state lowbatt
++      else
++        log -t XandroidOtgGpu "OTG on (USB page), idle limit ${IDLE_SECS}s"
++        power_on
++        [ "$connected" = "0" ] && idle_since=$now
++      fi
++    fi
++    if [ "$powered" = "1" ]; then
++      if [ "$connected" = "1" ]; then
++        idle_since=0
++        publish_remaining -1
++        publish_state host
++      elif charging; then
++        log -t XandroidOtgGpu "OTG cut: charging started, no device"
++        power_off
++        clear_request
++        publish_remaining -1
++        publish_state charging
++      else
++        [ "$idle_since" = "0" ] && idle_since=$now
++        remaining=$((IDLE_SECS - (now - idle_since)))
++        if [ "$remaining" -le 0 ]; then
++          log -t XandroidOtgGpu "OTG auto-off: no device for ${IDLE_SECS}s"
++          power_off
++          clear_request
++          publish_remaining -1
++          publish_state none
++        else
++          publish_remaining "$remaining"
++          publish_state waiting
++        fi
++      fi
++    else
++      publish_remaining -1
++    fi
++  else
++    if [ "$powered" = "1" ]; then
++      log -t XandroidOtgGpu "OTG off (USB page)"
++      power_off
++      publish_state off
++    fi
++    publish_remaining -1
++  fi
++
++  front_flash
++
++  gpu=-1
++  for n in $GPU_NODES; do
++    v=$(cat "$n" 2>/dev/null)
++    set -- $v
++    case "$1" in
++      ''|*[!0-9]*) continue ;;
++    esac
++    if [ "$1" -ge 0 ] && [ "$1" -le 100 ]; then gpu=$1; break; fi
++  done
++  if [ "$gpu" != "$prev_gpu" ]; then
++    setprop sys.xandroid.gpu_util "$gpu"
++    prev_gpu=$gpu
++  fi
++
++  # 5x200ms sub-loop so front flash feels instant; OTG/GPU at 1s.
++  i=0
++  while [ "$i" -lt 4 ]; do
++    sleep 0.2
++    front_flash
++    i=$((i + 1))
++  done
++  sleep 0.2
++done
+diff --git a/prebuilt/xandroid/Android.mk b/prebuilt/xandroid/Android.mk
+new file mode 100644
+index 0000000..d394c35
+--- /dev/null
++++ b/prebuilt/xandroid/Android.mk
+@@ -0,0 +1,40 @@
++LOCAL_PATH := $(call my-dir)
++include $(CLEAR_VARS)
++LOCAL_MODULE := XATranssionCamera
++LOCAL_MODULE_TAGS := optional
++LOCAL_SRC_FILES := TranssionCamera.apk
++LOCAL_CERTIFICATE := PRESIGNED
++LOCAL_MODULE_CLASS := APPS
++LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
++LOCAL_DEX_PREOPT := false
++include $(BUILD_PREBUILT)
++include $(CLEAR_VARS)
++LOCAL_MODULE := XAImsService
++LOCAL_MODULE_TAGS := optional
++LOCAL_SRC_FILES := ImsService.apk
++# v4: re-sign with platform key - stock signature mismatched android.uid.phone shared user (boot loop)
++LOCAL_CERTIFICATE := platform
++LOCAL_MODULE_CLASS := APPS
++LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
++LOCAL_PRIVILEGED_MODULE := true
++LOCAL_DEX_PREOPT := false
++include $(BUILD_PREBUILT)
++include $(CLEAR_VARS)
++LOCAL_MODULE := XAImsEntitlement
++LOCAL_MODULE_TAGS := optional
++LOCAL_SRC_FILES := ImsServiceEntitlement.apk
++LOCAL_CERTIFICATE := PRESIGNED
++LOCAL_MODULE_CLASS := APPS
++LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
++LOCAL_PRIVILEGED_MODULE := true
++LOCAL_DEX_PREOPT := false
++include $(BUILD_PREBUILT)
++include $(CLEAR_VARS)
++LOCAL_MODULE := XATrichromeLibrary
++LOCAL_MODULE_TAGS := optional
++LOCAL_SRC_FILES := TrichromeLibrary.apk
++LOCAL_CERTIFICATE := PRESIGNED
++LOCAL_MODULE_CLASS := APPS
++LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
++LOCAL_DEX_PREOPT := false
++include $(BUILD_PREBUILT)
+diff --git a/prebuilt/xandroid/com.mediatek.ims.libraries.xml b/prebuilt/xandroid/com.mediatek.ims.libraries.xml
+new file mode 100644
+index 0000000..f033a12
+--- /dev/null
++++ b/prebuilt/xandroid/com.mediatek.ims.libraries.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <library name="com.mediatek.op.ims.common" file="/system/framework/mediatek-ims-common.jar" />
++    <library name="com.mediatek.ims.oemplugin" file="/system/framework/mediatek-ims-extension-plugin.jar" />
++    <library name="com.mediatek.ims.plugin" file="/system/framework/mediatek-ims-extension-plugin.jar" />
++    <library name="com.mediatek.ims.legacy" file="/system/framework/mediatek-ims-legacy.jar" />
++    <library name="com.mediatek.wfo.legacy" file="/system/framework/mediatek-wfo-legacy.jar" />
++    <library name="mediatek-ims-wwop-common" file="/system/framework/mediatek-ims-common.jar" />
++    <library name="mediatek-wfo-legacy" file="/system/framework/mediatek-wfo-legacy.jar" />
++</permissions>
+diff --git a/prebuilt/xandroid/default-permissions-xandroid.xml b/prebuilt/xandroid/default-permissions-xandroid.xml
+new file mode 100644
+index 0000000..c22d24e
+--- /dev/null
++++ b/prebuilt/xandroid/default-permissions-xandroid.xml
+@@ -0,0 +1,33 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid: default grants (incl. SYSTEM_ALERT_WINDOW app-op) for own
++     system features. fixed=true: user cannot revoke, no runtime prompt. -->
++<exceptions>
++    <exception package="com.android.systemui">
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW" fixed="true"/>
++        <permission name="android.permission.CAMERA" fixed="true"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS" fixed="true"/>
++    </exception>
++    <exception package="com.android.settings">
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW" fixed="true"/>
++        <permission name="android.permission.CAMERA" fixed="true"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS" fixed="true"/>
++    </exception>
++    <exception package="io.chaldeaprjkt.gamespace">
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW" fixed="true"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS" fixed="true"/>
++    </exception>
++    <exception package="com.android.launcher3">
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW" fixed="true"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS" fixed="true"/>
++    </exception>
++    <!-- Stock TranssionCamera (com.transsion.camera, system_ext/app
++         in stock, XATranssionCamera here) declares CAMERA,
++         RECORD_AUDIO, ACCESS_FINE/COARSE_LOCATION; stock grants
++         them silently, crDroid prompted. Pre-grant fixed. -->
++    <exception package="com.transsion.camera">
++        <permission name="android.permission.CAMERA" fixed="true"/>
++        <permission name="android.permission.RECORD_AUDIO" fixed="true"/>
++        <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="true"/>
++        <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="true"/>
++    </exception>
++</exceptions>
+diff --git a/prebuilt/xandroid/privapp-permissions-xandroid-ims.xml b/prebuilt/xandroid/privapp-permissions-xandroid-ims.xml
+new file mode 100644
+index 0000000..822eea9
+--- /dev/null
++++ b/prebuilt/xandroid/privapp-permissions-xandroid-ims.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <privapp-permissions package="com.mediatek.ims">
++        <permission name="android.permission.READ_PRECISE_PHONE_STATE"/>
++        <permission name="android.permission.READ_NETWORK_USAGE_HISTORY"/>
++        <permission name="android.permission.PACKET_KEEPALIVE_OFFLOAD"/>
++        <permission name="android.permission.CHANGE_WIFI_STATE"/>
++        <permission name="android.permission.NETWORK_SIGNAL_STRENGTH_WAKEUP"/>
++        <permission name="android.permission.MODIFY_PHONE_STATE"/>
++        <permission name="android.permission.UPDATE_DEVICE_STATS"/>
++        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE"/>
++    </privapp-permissions>
++</permissions>
+diff --git a/prebuilt/xandroid/privapp-permissions-xandroid.xml b/prebuilt/xandroid/privapp-permissions-xandroid.xml
+new file mode 100644
+index 0000000..fc9438e
+--- /dev/null
++++ b/prebuilt/xandroid/privapp-permissions-xandroid.xml
+@@ -0,0 +1,55 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid: pre-grant signature|privileged permissions for own system
++     features so nothing asks at runtime. Platform-signed apps get
++     signature perms anyway; this allowlist covers privileged ones. -->
++<permissions>
++    <privapp-permissions package="com.android.systemui">
++        <permission name="android.permission.INTERNAL_SYSTEM_WINDOW"/>
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW"/>
++        <permission name="android.permission.KILL_BACKGROUND_PROCESSES"/>
++        <permission name="android.permission.FORCE_STOP_PACKAGES"/>
++        <permission name="android.permission.MANAGE_USB"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS"/>
++        <permission name="android.permission.QUERY_ALL_PACKAGES"/>
++        <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
++        <permission name="android.permission.CAMERA"/>
++        <permission name="android.permission.FLASHLIGHT"/>
++        <permission name="android.permission.USE_BIOMETRIC"/>
++        <permission name="android.permission.USE_FINGERPRINT"/>
++        <permission name="android.permission.DEVICE_POWER"/>
++        <permission name="android.permission.STATUS_BAR"/>
++        <permission name="android.permission.STATUS_BAR_SERVICE"/>
++    </privapp-permissions>
++    <privapp-permissions package="com.android.settings">
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW"/>
++        <permission name="android.permission.QUERY_ALL_PACKAGES"/>
++        <permission name="android.permission.KILL_BACKGROUND_PROCESSES"/>
++        <permission name="android.permission.FORCE_STOP_PACKAGES"/>
++        <permission name="android.permission.MANAGE_USB"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS"/>
++        <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
++        <permission name="android.permission.CAMERA"/>
++        <permission name="android.permission.USE_BIOMETRIC"/>
++        <permission name="android.permission.USE_FINGERPRINT"/>
++    </privapp-permissions>
++    <privapp-permissions package="io.chaldeaprjkt.gamespace">
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW"/>
++        <permission name="android.permission.MANAGE_GAME_MODE"/>
++        <permission name="android.permission.INTERACT_ACROSS_USERS"/>
++        <permission name="android.permission.GET_TASKS"/>
++        <permission name="android.permission.QUERY_ALL_PACKAGES"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS"/>
++        <permission name="android.permission.KILL_BACKGROUND_PROCESSES"/>
++        <permission name="android.permission.FORCE_STOP_PACKAGES"/>
++        <permission name="android.permission.READ_DEVICE_CONFIG"/>
++        <permission name="android.permission.WRITE_DEVICE_CONFIG"/>
++    </privapp-permissions>
++    <privapp-permissions package="com.android.launcher3">
++        <permission name="android.permission.MANAGE_NETWORK_POLICY"/>
++        <permission name="android.permission.SYSTEM_ALERT_WINDOW"/>
++        <permission name="android.permission.START_TASKS_FROM_RECENTS"/>
++        <permission name="android.permission.MANAGE_ACTIVITY_TASKS"/>
++        <permission name="android.permission.QUERY_ALL_PACKAGES"/>
++        <permission name="android.permission.PACKAGE_USAGE_STATS"/>
++    </privapp-permissions>
++</permissions>
