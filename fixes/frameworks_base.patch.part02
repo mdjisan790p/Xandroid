@@ -1,0 +1,1713 @@
+         android.R.attr.colorAccent)
+-    private val colorInactive = Utils.getColorAttrDefaultColor(context, R.attr.offStateColor)
++    // Xandroid: dark-blue glow QS theme (res/values/cr_colors.xml).
++    private val colorActive = context.getColor(R.color.xa_qs_tile_active)
++    private val colorInactive = context.getColor(R.color.xa_qs_tile_inactive)
+     private val colorUnavailable = Utils.applyAlpha(UNAVAILABLE_ALPHA, colorInactive)
+ 
+-    private val colorLabelActive =
+-            Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimaryInverse)
+-    private val colorLabelInactive =
+-            Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary)
++    private val colorLabelActive = context.getColor(R.color.xa_qs_label_active)
++    private val colorLabelInactive = context.getColor(R.color.xa_qs_label_inactive)
+     private val colorLabelUnavailable = Utils.applyAlpha(UNAVAILABLE_ALPHA, colorLabelInactive)
+ 
+     private val colorSecondaryLabelActive =
+-            Utils.getColorAttrDefaultColor(context, android.R.attr.textColorSecondaryInverse)
++            context.getColor(R.color.xa_qs_secondary_active)
+     private val colorSecondaryLabelInactive =
+-            Utils.getColorAttrDefaultColor(context, android.R.attr.textColorSecondary)
++            context.getColor(R.color.xa_qs_secondary_inactive)
+     private val colorSecondaryLabelUnavailable =
+             Utils.applyAlpha(UNAVAILABLE_ALPHA, colorSecondaryLabelInactive)
+ 
+@@ -491,6 +489,15 @@ open class QSTileViewImpl @JvmOverloads constructor(
+             }
+         }
+ 
++        // Xandroid glow: active tiles lift with a blue shadow.
++        if (state.state == Tile.STATE_ACTIVE) {
++            elevation = 14f * resources.displayMetrics.density
++            outlineAmbientShadowColor = context.getColor(R.color.xa_qs_glow)
++            outlineSpotShadowColor = context.getColor(R.color.xa_qs_glow)
++        } else {
++            elevation = 0f
++        }
++
+         // Colors
+         if (state.state != lastState) {
+             singleAnimator.cancel()
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/QuickAccessWalletTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/QuickAccessWalletTile.java
+index b5484b952c9f..46543200c90d 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/QuickAccessWalletTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/QuickAccessWalletTile.java
+@@ -16,8 +16,13 @@
+ 
+ package com.android.systemui.qs.tiles;
+ 
+-import static android.graphics.drawable.Icon.TYPE_URI;
+ import static android.provider.Settings.Secure.NFC_PAYMENT_DEFAULT_COMPONENT;
++import static android.graphics.drawable.Icon.TYPE_URI;
++import static android.graphics.drawable.Icon.TYPE_URI_ADAPTIVE_BITMAP;
++import static android.graphics.drawable.Icon.TYPE_RESOURCE;
++import static android.graphics.drawable.Icon.TYPE_BITMAP;
++import static android.graphics.drawable.Icon.TYPE_ADAPTIVE_BITMAP;
++import static android.graphics.drawable.Icon.TYPE_DATA;
+ 
+ import static com.android.systemui.wallet.controller.QuickAccessWalletController.WalletChangeEvent.DEFAULT_PAYMENT_APP_CHANGE;
+ 
+@@ -241,11 +246,21 @@ public class QuickAccessWalletTile extends QSTileImpl<QSTile.State> {
+                 return;
+             }
+             mSelectedCard = cards.get(selectedIndex);
+-            android.graphics.drawable.Icon cardImageIcon = mSelectedCard.getCardImage();
+-            if (cardImageIcon.getType() == TYPE_URI) {
+-                mCardViewDrawable = null;
+-            } else {
+-                mCardViewDrawable = mSelectedCard.getCardImage().loadDrawable(mContext);
++            switch (mSelectedCard.getCardImage().getType()) {
++                case TYPE_BITMAP:
++                case TYPE_ADAPTIVE_BITMAP:
++                    mCardViewDrawable = mSelectedCard.getCardImage().loadDrawable(mContext);
++                    break;
++                case TYPE_URI:
++                case TYPE_URI_ADAPTIVE_BITMAP:
++                case TYPE_RESOURCE:
++                case TYPE_DATA:
++                    mCardViewDrawable = null;
++                    break;
++                default:
++                    Log.e(TAG, "Unknown icon type: " + mSelectedCard.getCardImage().getType());
++                    mCardViewDrawable = null;
++                    break;
+             }
+             refreshState();
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyboardShortcuts.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyboardShortcuts.java
+index 7e6ddcfea762..cc373d3c8b0f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyboardShortcuts.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyboardShortcuts.java
+@@ -378,6 +378,7 @@ public final class KeyboardShortcuts {
+             @Override
+             public void onKeyboardShortcutsReceived(
+                     final List<KeyboardShortcutGroup> result) {
++                sanitiseShortcuts(result);
+                 result.add(getSystemShortcuts());
+                 final KeyboardShortcutGroup appShortcuts = getDefaultApplicationShortcuts();
+                 if (appShortcuts != null) {
+@@ -388,6 +389,14 @@ public final class KeyboardShortcuts {
+         }, deviceId);
+     }
+ 
++    static void sanitiseShortcuts(List<KeyboardShortcutGroup> shortcutGroups) {
++        for (KeyboardShortcutGroup group : shortcutGroups) {
++            for (KeyboardShortcutInfo info : group.getItems()) {
++                info.clearIcon();
++            }
++        }
++    }
++
+     private void dismissKeyboardShortcuts() {
+         if (mKeyboardShortcutsDialog != null) {
+             mKeyboardShortcutsDialog.dismiss();
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/events/SystemStatusAnimationScheduler.kt b/packages/SystemUI/src/com/android/systemui/statusbar/events/SystemStatusAnimationScheduler.kt
+index 5a273294e87c..e58cbb77a18a 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/events/SystemStatusAnimationScheduler.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/events/SystemStatusAnimationScheduler.kt
+@@ -93,8 +93,9 @@ class SystemStatusAnimationScheduler @Inject constructor(
+     }
+ 
+     fun onStatusEvent(event: StatusEvent) {
+-        // Ignore any updates until the system is up and running
+-        if (isTooEarly() || !isImmersiveIndicatorEnabled()) {
++        // Ignore any updates until the system is up and running. However, for important events that
++        // request to be force visible (like privacy), ignore whether it's too early.
++        if ((isTooEarly() && !event.forceVisible) || !isImmersiveIndicatorEnabled()) {
+             return
+         }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+index 99788d408831..3d7fa43dcafc 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+@@ -45,6 +45,7 @@ import android.graphics.drawable.Drawable;
+ import android.os.AsyncTask;
+ import android.os.Build;
+ import android.os.Bundle;
++import android.os.UserHandle;
+ import android.service.notification.StatusBarNotification;
+ import android.util.ArraySet;
+ import android.util.AttributeSet;
+@@ -1545,8 +1546,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
+ 
+     public ExpandableNotificationRow(Context context, AttributeSet attrs) {
+         super(context, attrs);
+-        mImageResolver = new NotificationInlineImageResolver(context,
+-                new NotificationInlineImageCache());
+         initDimens();
+     }
+ 
+@@ -1575,6 +1574,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
+             NotificationGutsManager gutsManager,
+             IStatusBarService statusBarService) {
+         mEntry = entry;
++        mImageResolver = new NotificationInlineImageResolver(userContextForEntry(mContext, entry),
++                new NotificationInlineImageCache());
+         mAppName = appName;
+         if (mMenuRow == null) {
+             mMenuRow = new NotificationMenuRow(mContext, peopleNotificationIdentifier);
+@@ -1608,6 +1609,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
+         cacheIsSystemNotification();
+     }
+ 
++    private static Context userContextForEntry(Context base, NotificationEntry entry) {
++        if (base.getUserId() == entry.getSbn().getNormalizedUserId()) {
++            return base;
++        }
++        return base.createContextAsUser(
++                UserHandle.of(entry.getSbn().getNormalizedUserId()), /* flags= */ 0);
++    }
++
+     private void initDimens() {
+         mMaxSmallHeightBeforeN = NotificationUtils.getFontScaledHeight(mContext,
+                 R.dimen.notification_min_height_legacy);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationInlineImageResolver.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationInlineImageResolver.java
+index 2caa434413f4..27f15d15633e 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationInlineImageResolver.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationInlineImageResolver.java
+@@ -67,7 +67,7 @@ public class NotificationInlineImageResolver implements ImageResolver {
+      * @param imageCache The implementation of internal cache.
+      */
+     public NotificationInlineImageResolver(Context context, ImageCache imageCache) {
+-        mContext = context.getApplicationContext();
++        mContext = context;
+         mImageCache = imageCache;
+ 
+         if (mImageCache != null) {
+@@ -77,6 +77,11 @@ public class NotificationInlineImageResolver implements ImageResolver {
+         updateMaxImageSizes();
+     }
+ 
++    @VisibleForTesting
++    public Context getContext() {
++        return mContext;
++    }
++
+     /**
+      * Check if this resolver has its internal cache implementation.
+      * @return True if has its internal cache, false otherwise.
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackStateAnimator.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackStateAnimator.java
+index e3a4bf0170fb..22e1f563b205 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackStateAnimator.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackStateAnimator.java
+@@ -41,23 +41,23 @@ import java.util.Stack;
+  */
+ public class StackStateAnimator {
+ 
+-    public static final int ANIMATION_DURATION_STANDARD = 360;
++    public static final int ANIMATION_DURATION_STANDARD = 300;
+     public static final int ANIMATION_DURATION_CORNER_RADIUS = 200;
+-    public static final int ANIMATION_DURATION_WAKEUP = 500;
+-    public static final int ANIMATION_DURATION_GO_TO_FULL_SHADE = 448;
+-    public static final int ANIMATION_DURATION_APPEAR_DISAPPEAR = 464;
++    public static final int ANIMATION_DURATION_WAKEUP = 400;
++    public static final int ANIMATION_DURATION_GO_TO_FULL_SHADE = 367;
++    public static final int ANIMATION_DURATION_APPEAR_DISAPPEAR = 378;
+     public static final int ANIMATION_DURATION_SWIPE = 200;
+     public static final int ANIMATION_DURATION_DIMMED_ACTIVATED = 220;
+     public static final int ANIMATION_DURATION_CLOSE_REMOTE_INPUT = 150;
+-    public static final int ANIMATION_DURATION_HEADS_UP_APPEAR = 400;
+-    public static final int ANIMATION_DURATION_HEADS_UP_DISAPPEAR = 400;
++    public static final int ANIMATION_DURATION_HEADS_UP_APPEAR = 333;
++    public static final int ANIMATION_DURATION_HEADS_UP_DISAPPEAR = 333;
+     public static final int ANIMATION_DURATION_PULSE_APPEAR =
+             KeyguardSliceView.DEFAULT_ANIM_DURATION;
+     public static final int ANIMATION_DURATION_BLOCKING_HELPER_FADE = 240;
+-    public static final int ANIMATION_DURATION_PRIORITY_CHANGE = 500;
+-    public static final int ANIMATION_DELAY_PER_ELEMENT_INTERRUPTING = 80;
+-    public static final int ANIMATION_DELAY_PER_ELEMENT_MANUAL = 32;
+-    public static final int ANIMATION_DELAY_PER_ELEMENT_GO_TO_FULL_SHADE = 48;
++    public static final int ANIMATION_DURATION_PRIORITY_CHANGE = 400;
++    public static final int ANIMATION_DELAY_PER_ELEMENT_INTERRUPTING = 56;
++    public static final int ANIMATION_DELAY_PER_ELEMENT_MANUAL = 22;
++    public static final int ANIMATION_DELAY_PER_ELEMENT_GO_TO_FULL_SHADE = 33;
+     public static final int DELAY_EFFECT_MAX_INDEX_DIFFERENCE = 2;
+     private static final int MAX_STAGGER_COUNT = 5;
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationPanelViewController.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationPanelViewController.java
+index 11a4339ba895..13706d495205 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationPanelViewController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationPanelViewController.java
+@@ -994,7 +994,7 @@ public class NotificationPanelViewController extends PanelViewController {
+     protected void loadDimens() {
+         super.loadDimens();
+         mFlingAnimationUtils = mFlingAnimationUtilsBuilder.get()
+-                .setMaxLengthSeconds(0.4f).build();
++                .setMaxLengthSeconds(0.36f).build();
+         mStatusBarMinHeight = SystemBarUtils.getStatusBarHeight(mView.getContext());
+         mStatusBarHeaderHeightKeyguard = Utils.getStatusBarHeaderHeightKeyguard(mView.getContext());
+         mQsPeekHeight = mResources.getDimensionPixelSize(R.dimen.qs_peek_height);
+@@ -2832,12 +2832,12 @@ public class NotificationPanelViewController extends PanelViewController {
+         ValueAnimator animator = ValueAnimator.ofFloat(mQsExpansionHeight, target);
+         if (isClick) {
+             animator.setInterpolator(Interpolators.TOUCH_RESPONSE);
+-            animator.setDuration(368);
++            animator.setDuration(300);
+         } else {
+             mFlingAnimationUtils.apply(animator, mQsExpansionHeight, target, vel);
+         }
+         if (oppositeDirection) {
+-            animator.setDuration(350);
++            animator.setDuration(300);
+         }
+         animator.addUpdateListener(animation -> {
+             setQsExpansion((Float) animation.getAnimatedValue());
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PanelViewController.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PanelViewController.java
+index 3739e3f566b4..88e0b4e7df8b 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PanelViewController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PanelViewController.java
+@@ -71,8 +71,8 @@ public abstract class PanelViewController {
+     public static final boolean DEBUG = PanelView.DEBUG;
+     public static final String TAG = PanelView.class.getSimpleName();
+     private static final int NO_FIXED_DURATION = -1;
+-    private static final long SHADE_OPEN_SPRING_OUT_DURATION = 350L;
+-    private static final long SHADE_OPEN_SPRING_BACK_DURATION = 400L;
++    private static final long SHADE_OPEN_SPRING_OUT_DURATION = 278L;
++    private static final long SHADE_OPEN_SPRING_BACK_DURATION = 300L;
+ 
+     /**
+      * The factor of the usual high velocity that is needed in order to reach the maximum overshoot
+@@ -253,17 +253,17 @@ public abstract class PanelViewController {
+         mNotificationShadeWindowController = notificationShadeWindowController;
+         mFlingAnimationUtils = flingAnimationUtilsBuilder
+                 .reset()
+-                .setMaxLengthSeconds(0.6f)
++                .setMaxLengthSeconds(0.45f)
+                 .setSpeedUpFactor(0.6f)
+                 .build();
+         mFlingAnimationUtilsClosing = flingAnimationUtilsBuilder
+                 .reset()
+-                .setMaxLengthSeconds(0.5f)
++                .setMaxLengthSeconds(0.38f)
+                 .setSpeedUpFactor(0.6f)
+                 .build();
+         mFlingAnimationUtilsDismissing = flingAnimationUtilsBuilder
+                 .reset()
+-                .setMaxLengthSeconds(0.5f)
++                .setMaxLengthSeconds(0.38f)
+                 .setSpeedUpFactor(0.6f)
+                 .setX2(0.6f)
+                 .setY2(0.84f)
+diff --git a/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletScreenController.java b/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletScreenController.java
+index 2aafc14be551..96d90f192854 100644
+--- a/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletScreenController.java
++++ b/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletScreenController.java
+@@ -319,13 +319,19 @@ public class WalletScreenController implements
+         QAWalletCardViewInfo(Context context, WalletCard walletCard) {
+             mWalletCard = walletCard;
+             Icon cardImageIcon = mWalletCard.getCardImage();
+-            if (cardImageIcon.getType() == Icon.TYPE_URI) {
+-                mCardDrawable = null;
+-            } else {
++            if (cardImageIcon.getType() == Icon.TYPE_BITMAP
++                    || cardImageIcon.getType() == Icon.TYPE_ADAPTIVE_BITMAP) {
+                 mCardDrawable = mWalletCard.getCardImage().loadDrawable(context);
++            } else {
++                mCardDrawable = null;
+             }
+             Icon icon = mWalletCard.getCardIcon();
+-            mIconDrawable = icon == null ? null : icon.loadDrawable(context);
++            if (icon != null && (icon.getType() == Icon.TYPE_BITMAP
++                    || icon.getType() == Icon.TYPE_ADAPTIVE_BITMAP)) {
++                mIconDrawable = icon.loadDrawable(context);
++            } else {
++                mIconDrawable = null;
++            }
+         }
+ 
+         @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletView.java b/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletView.java
+index 9b2702ff7bf2..ca03625a4032 100644
+--- a/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletView.java
++++ b/packages/SystemUI/src/com/android/systemui/wallet/ui/WalletView.java
+@@ -275,6 +275,11 @@ public class WalletView extends FrameLayout implements WalletCardCarousel.OnCard
+         return mCardLabel;
+     }
+ 
++    @VisibleForTesting
++    ImageView getIcon() {
++        return mIcon;
++    }
++
+     @Nullable
+     private static Drawable getHeaderIcon(Context context, WalletCardViewInfo walletCard) {
+         Drawable icon = walletCard.getIcon();
+diff --git a/packages/SystemUI/src/org/pixelexperience/systemui/qs/tileimpl/QSFactoryImplGoogle.java b/packages/SystemUI/src/org/pixelexperience/systemui/qs/tileimpl/QSFactoryImplGoogle.java
+index fc6030c65412..330a5985abc6 100644
+--- a/packages/SystemUI/src/org/pixelexperience/systemui/qs/tileimpl/QSFactoryImplGoogle.java
++++ b/packages/SystemUI/src/org/pixelexperience/systemui/qs/tileimpl/QSFactoryImplGoogle.java
+@@ -38,7 +38,10 @@ import com.android.systemui.qs.tiles.DataSaverTile;
+ import com.android.systemui.qs.tiles.DataSwitchTile;
+ import com.android.systemui.qs.tiles.DeviceControlsTile;
+ import com.android.systemui.qs.tiles.DndTile;
++import com.android.systemui.qs.tiles.AFATile;
+ import com.android.systemui.qs.tiles.FlashlightTile;
++import com.android.systemui.qs.tiles.FrontFlashTile;
++import com.android.systemui.qs.tiles.RamCleanerTile;
+ import com.android.systemui.qs.tiles.FPSInfoTile;
+ import com.android.systemui.qs.tiles.HeadsUpTile;
+ import com.android.systemui.qs.tiles.HotspotTile;
+@@ -126,6 +129,9 @@ public class QSFactoryImplGoogle extends QSFactoryImpl {
+             Provider<OnTheGoTile> onTheGoTileProvider,
+             Provider<CPUInfoTile> cpuInfoTileProvider,
+             Provider<FPSInfoTile> fpsInfoTileProvider,
++            Provider<FrontFlashTile> frontFlashTileProvider,
++            Provider<RamCleanerTile> ramCleanerTileProvider,
++            Provider<AFATile> aFATileProvider,
+             Provider<CompassTile> compassTileProvider,
+             Provider<DataSwitchTile> dataSwitchTileProvider,
+             Provider<VolumeTile> volumeTileProvider,
+@@ -173,6 +179,9 @@ public class QSFactoryImplGoogle extends QSFactoryImpl {
+                 onTheGoTileProvider,
+                 cpuInfoTileProvider,
+                 fpsInfoTileProvider,
++                frontFlashTileProvider,
++                ramCleanerTileProvider,
++                aFATileProvider,
+                 compassTileProvider,
+                 dataSwitchTileProvider,
+                 volumeTileProvider,
+diff --git a/packages/SystemUI/tests/src/com/android/keyguard/KeyguardSecurityContainerControllerTest.java b/packages/SystemUI/tests/src/com/android/keyguard/KeyguardSecurityContainerControllerTest.java
+index c3deb09c0fa2..f20ed807386f 100644
+--- a/packages/SystemUI/tests/src/com/android/keyguard/KeyguardSecurityContainerControllerTest.java
++++ b/packages/SystemUI/tests/src/com/android/keyguard/KeyguardSecurityContainerControllerTest.java
+@@ -50,6 +50,7 @@ import com.android.systemui.R;
+ import com.android.systemui.SysuiTestCase;
+ import com.android.systemui.classifier.FalsingCollector;
+ import com.android.systemui.statusbar.policy.ConfigurationController;
++import com.android.systemui.statusbar.policy.DeviceProvisionedController;
+ import com.android.systemui.statusbar.policy.KeyguardStateController;
+ 
+ import org.junit.Before;
+@@ -143,7 +144,7 @@ public class KeyguardSecurityContainerControllerTest extends SysuiTestCase {
+                 mView, mAdminSecondaryLockScreenControllerFactory, mLockPatternUtils,
+                 mKeyguardUpdateMonitor, mKeyguardSecurityModel, mMetricsLogger, mUiEventLogger,
+                 mKeyguardStateController, mKeyguardSecurityViewFlipperController,
+-                mConfigurationController, mFalsingCollector)
++                mConfigurationController, mFalsingCollector, mock(DeviceprovisionedController.class))
+                 .create(mSecurityCallback);
+     }
+ 
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/SysuiTestableContext.java b/packages/SystemUI/tests/src/com/android/systemui/SysuiTestableContext.java
+index 3d679deaa426..c398202a8db1 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/SysuiTestableContext.java
++++ b/packages/SystemUI/tests/src/com/android/systemui/SysuiTestableContext.java
+@@ -14,6 +14,7 @@
+ 
+ package com.android.systemui;
+ 
++import android.annotation.NonNull;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -28,12 +29,15 @@ import android.view.Display;
+ 
+ import com.android.internal.annotations.GuardedBy;
+ 
++import java.util.HashMap;
++import java.util.Map;
+ import java.util.Set;
+ 
+ public class SysuiTestableContext extends TestableContext {
+ 
+     @GuardedBy("mRegisteredReceivers")
+     private final Set<BroadcastReceiver> mRegisteredReceivers = new ArraySet<>();
++    private final Map<UserHandle, Context> mContextForUser = new HashMap<>();
+ 
+     public SysuiTestableContext(Context base) {
+         super(base);
+@@ -113,4 +117,22 @@ public class SysuiTestableContext extends TestableContext {
+         }
+         super.unregisterReceiver(receiver);
+     }
++
++    /**
++     * Sets a Context object that will be returned as the result of {@link #createContextAsUser}
++     * for a specific {@code user}.
++     */
++    public void prepareCreateContextAsUser(UserHandle user, Context context) {
++        mContextForUser.put(user, context);
++    }
++
++    @Override
++    @NonNull
++    public Context createContextAsUser(UserHandle user, int flags) {
++        Context userContext = mContextForUser.get(user);
++        if (userContext != null) {
++            return userContext;
++        }
++        return super.createContextAsUser(user, flags);
++    }
+ }
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/appops/AppOpsControllerTest.java b/packages/SystemUI/tests/src/com/android/systemui/appops/AppOpsControllerTest.java
+index 61a651234e0c..e6c36c18342c 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/appops/AppOpsControllerTest.java
++++ b/packages/SystemUI/tests/src/com/android/systemui/appops/AppOpsControllerTest.java
+@@ -19,6 +19,8 @@ package com.android.systemui.appops;
+ import static android.hardware.SensorPrivacyManager.Sensors.CAMERA;
+ import static android.hardware.SensorPrivacyManager.Sensors.MICROPHONE;
+ 
++import static com.google.common.truth.Truth.assertThat;
++
+ import static junit.framework.TestCase.assertFalse;
+ 
+ import static org.junit.Assert.assertEquals;
+@@ -66,6 +68,7 @@ import org.mockito.MockitoAnnotations;
+ 
+ import java.util.Collections;
+ import java.util.List;
++import java.util.Map;
+ 
+ @SmallTest
+ @RunWith(AndroidTestingRunner.class)
+@@ -157,6 +160,204 @@ public class AppOpsControllerTest extends SysuiTestCase {
+         verify(mSensorPrivacyController, times(1)).removeCallback(mController);
+     }
+ 
++    @Test
++    public void startListening_fetchesCurrentActive_none() {
++        when(mAppOpsManager.getPackagesForOps(AppOpsControllerImpl.OPS))
++                .thenReturn(List.of());
++
++        mController.setListening(true);
++
++        assertThat(mController.getActiveAppOps()).isEmpty();
++    }
++
++    /** Regression test for b/294104969. */
++    @Test
++    public void startListening_fetchesCurrentActive_oneActive() {
++        AppOpsManager.PackageOps packageOps = createPackageOp(
++                "package.test",
++                /* packageUid= */ 2,
++                AppOpsManager.OPSTR_FINE_LOCATION,
++                /* isRunning= */ true);
++        when(mAppOpsManager.getPackagesForOps(AppOpsControllerImpl.OPS))
++                .thenReturn(List.of(packageOps));
++
++        // WHEN we start listening
++        mController.setListening(true);
++
++        // THEN the active list has the op
++        List<AppOpItem> list = mController.getActiveAppOps();
++        assertEquals(1, list.size());
++        AppOpItem first = list.get(0);
++        assertThat(first.getPackageName()).isEqualTo("package.test");
++        assertThat(first.getUid()).isEqualTo(2);
++        assertThat(first.getCode()).isEqualTo(AppOpsManager.OP_FINE_LOCATION);
++    }
++
++    @Test
++    public void startListening_fetchesCurrentActive_multiplePackages() {
++        AppOpsManager.PackageOps packageOps1 = createPackageOp(
++                "package.one",
++                /* packageUid= */ 1,
++                AppOpsManager.OPSTR_FINE_LOCATION,
++                /* isRunning= */ true);
++        AppOpsManager.PackageOps packageOps2 = createPackageOp(
++                "package.two",
++                /* packageUid= */ 2,
++                AppOpsManager.OPSTR_FINE_LOCATION,
++                /* isRunning= */ false);
++        AppOpsManager.PackageOps packageOps3 = createPackageOp(
++                "package.three",
++                /* packageUid= */ 3,
++                AppOpsManager.OPSTR_FINE_LOCATION,
++                /* isRunning= */ true);
++        when(mAppOpsManager.getPackagesForOps(AppOpsControllerImpl.OPS))
++                .thenReturn(List.of(packageOps1, packageOps2, packageOps3));
++
++        // WHEN we start listening
++        mController.setListening(true);
++
++        // THEN the active list has the ops
++        List<AppOpItem> list = mController.getActiveAppOps();
++        assertEquals(2, list.size());
++
++        AppOpItem item0 = list.get(0);
++        assertThat(item0.getPackageName()).isEqualTo("package.one");
++        assertThat(item0.getUid()).isEqualTo(1);
++        assertThat(item0.getCode()).isEqualTo(AppOpsManager.OP_FINE_LOCATION);
++
++        AppOpItem item1 = list.get(1);
++        assertThat(item1.getPackageName()).isEqualTo("package.three");
++        assertThat(item1.getUid()).isEqualTo(3);
++        assertThat(item1.getCode()).isEqualTo(AppOpsManager.OP_FINE_LOCATION);
++    }
++
++    @Test
++    public void startListening_fetchesCurrentActive_multipleEntries() {
++        AppOpsManager.PackageOps packageOps = mock(AppOpsManager.PackageOps.class);
++        when(packageOps.getUid()).thenReturn(1);
++        when(packageOps.getPackageName()).thenReturn("package.one");
++
++        // Entry 1
++        AppOpsManager.OpEntry entry1 = mock(AppOpsManager.OpEntry.class);
++        when(entry1.getOpStr()).thenReturn(AppOpsManager.OPSTR_PHONE_CALL_MICROPHONE);
++        AppOpsManager.AttributedOpEntry attributed1 = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed1.isRunning()).thenReturn(true);
++        when(entry1.getAttributedOpEntries()).thenReturn(Map.of("tag", attributed1));
++        // Entry 2
++        AppOpsManager.OpEntry entry2 = mock(AppOpsManager.OpEntry.class);
++        when(entry2.getOpStr()).thenReturn(AppOpsManager.OPSTR_CAMERA);
++        AppOpsManager.AttributedOpEntry attributed2 = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed2.isRunning()).thenReturn(true);
++        when(entry2.getAttributedOpEntries()).thenReturn(Map.of("tag", attributed2));
++        // Entry 3
++        AppOpsManager.OpEntry entry3 = mock(AppOpsManager.OpEntry.class);
++        when(entry3.getOpStr()).thenReturn(AppOpsManager.OPSTR_FINE_LOCATION);
++        AppOpsManager.AttributedOpEntry attributed3 = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed3.isRunning()).thenReturn(false);
++        when(entry3.getAttributedOpEntries()).thenReturn(Map.of("tag", attributed3));
++
++        when(packageOps.getOps()).thenReturn(List.of(entry1, entry2, entry3));
++        when(mAppOpsManager.getPackagesForOps(AppOpsControllerImpl.OPS))
++                .thenReturn(List.of(packageOps));
++
++        // WHEN we start listening
++        mController.setListening(true);
++
++        // THEN the active list has the ops
++        List<AppOpItem> list = mController.getActiveAppOps();
++        assertEquals(2, list.size());
++
++        AppOpItem first = list.get(0);
++        assertThat(first.getPackageName()).isEqualTo("package.one");
++        assertThat(first.getUid()).isEqualTo(1);
++        assertThat(first.getCode()).isEqualTo(AppOpsManager.OP_PHONE_CALL_MICROPHONE);
++
++        AppOpItem second = list.get(1);
++        assertThat(second.getPackageName()).isEqualTo("package.one");
++        assertThat(second.getUid()).isEqualTo(1);
++        assertThat(second.getCode()).isEqualTo(AppOpsManager.OP_CAMERA);
++    }
++
++    @Test
++    public void startListening_fetchesCurrentActive_multipleAttributes() {
++        AppOpsManager.PackageOps packageOps = mock(AppOpsManager.PackageOps.class);
++        when(packageOps.getUid()).thenReturn(1);
++        when(packageOps.getPackageName()).thenReturn("package.one");
++        AppOpsManager.OpEntry entry = mock(AppOpsManager.OpEntry.class);
++        when(entry.getOpStr()).thenReturn(AppOpsManager.OPSTR_RECORD_AUDIO);
++
++        AppOpsManager.AttributedOpEntry attributed1 = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed1.isRunning()).thenReturn(false);
++        AppOpsManager.AttributedOpEntry attributed2 = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed2.isRunning()).thenReturn(true);
++        AppOpsManager.AttributedOpEntry attributed3 = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed3.isRunning()).thenReturn(true);
++        when(entry.getAttributedOpEntries()).thenReturn(
++                Map.of("attr1", attributed1, "attr2", attributed2, "attr3", attributed3));
++
++        when(packageOps.getOps()).thenReturn(List.of(entry));
++        when(mAppOpsManager.getPackagesForOps(AppOpsControllerImpl.OPS))
++                .thenReturn(List.of(packageOps));
++
++        // WHEN we start listening
++        mController.setListening(true);
++
++        // THEN the active list has the ops
++        List<AppOpItem> list = mController.getActiveAppOps();
++        // Multiple attributes get merged into one entry in the active ops
++        assertEquals(1, list.size());
++
++        AppOpItem first = list.get(0);
++        assertThat(first.getPackageName()).isEqualTo("package.one");
++        assertThat(first.getUid()).isEqualTo(1);
++        assertThat(first.getCode()).isEqualTo(AppOpsManager.OP_RECORD_AUDIO);
++    }
++
++    /** Regression test for b/294104969. */
++    @Test
++    public void addCallback_existingCallbacksNotifiedOfCurrentActive() {
++        AppOpsManager.PackageOps packageOps1 = createPackageOp(
++                "package.one",
++                /* packageUid= */ 1,
++                AppOpsManager.OPSTR_FINE_LOCATION,
++                /* isRunning= */ true);
++        AppOpsManager.PackageOps packageOps2 = createPackageOp(
++                "package.two",
++                /* packageUid= */ 2,
++                AppOpsManager.OPSTR_RECORD_AUDIO,
++                /* isRunning= */ true);
++        AppOpsManager.PackageOps packageOps3 = createPackageOp(
++                "package.three",
++                /* packageUid= */ 3,
++                AppOpsManager.OPSTR_PHONE_CALL_MICROPHONE,
++                /* isRunning= */ true);
++        when(mAppOpsManager.getPackagesForOps(AppOpsControllerImpl.OPS))
++                .thenReturn(List.of(packageOps1, packageOps2, packageOps3));
++
++        // WHEN we start listening
++        mController.addCallback(
++                new int[]{AppOpsManager.OP_RECORD_AUDIO, AppOpsManager.OP_FINE_LOCATION},
++                mCallback);
++        mTestableLooper.processAllMessages();
++
++        // THEN the callback is notified of the current active ops it cares about
++        verify(mCallback).onActiveStateChanged(
++                AppOpsManager.OP_FINE_LOCATION,
++                /* uid= */ 1,
++                "package.one",
++                true);
++        verify(mCallback).onActiveStateChanged(
++                AppOpsManager.OP_RECORD_AUDIO,
++                /* uid= */ 2,
++                "package.two",
++                true);
++        verify(mCallback, never()).onActiveStateChanged(
++                AppOpsManager.OP_PHONE_CALL_MICROPHONE,
++                /* uid= */ 3,
++                "package.three",
++                true);
++    }
++
+     @Test
+     public void addCallback_includedCode() {
+         mController.addCallback(
+@@ -673,6 +874,22 @@ public class AppOpsControllerTest extends SysuiTestCase {
+         assertEquals(AppOpsManager.OP_PHONE_CALL_CAMERA, list.get(cameraIdx).getCode());
+     }
+ 
++    private AppOpsManager.PackageOps createPackageOp(
++            String packageName, int packageUid, String opStr, boolean isRunning) {
++        AppOpsManager.PackageOps packageOps = mock(AppOpsManager.PackageOps.class);
++        when(packageOps.getPackageName()).thenReturn(packageName);
++        when(packageOps.getUid()).thenReturn(packageUid);
++        AppOpsManager.OpEntry entry = mock(AppOpsManager.OpEntry.class);
++        when(entry.getOpStr()).thenReturn(opStr);
++        AppOpsManager.AttributedOpEntry attributed = mock(AppOpsManager.AttributedOpEntry.class);
++        when(attributed.isRunning()).thenReturn(isRunning);
++
++        when(packageOps.getOps()).thenReturn(Collections.singletonList(entry));
++        when(entry.getAttributedOpEntries()).thenReturn(Map.of("tag", attributed));
++
++        return packageOps;
++    }
++
+     private class TestHandler extends AppOpsControllerImpl.H {
+         TestHandler(Looper looper) {
+             mController.super(looper);
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/media/KeyguardMediaControllerTest.kt b/packages/SystemUI/tests/src/com/android/systemui/media/KeyguardMediaControllerTest.kt
+index 8cc2776bc16b..754f82fa76ae 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/media/KeyguardMediaControllerTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/media/KeyguardMediaControllerTest.kt
+@@ -22,7 +22,6 @@ import android.view.View.GONE
+ import android.view.View.VISIBLE
+ import android.widget.FrameLayout
+ import com.android.systemui.SysuiTestCase
+-import com.android.systemui.statusbar.NotificationLockscreenUserManager
+ import com.android.systemui.statusbar.StatusBarState
+ import com.android.systemui.statusbar.SysuiStatusBarStateController
+ import com.android.systemui.statusbar.notification.stack.MediaHeaderView
+@@ -52,8 +51,6 @@ class KeyguardMediaControllerTest : SysuiTestCase() {
+     @Mock
+     private lateinit var configurationController: ConfigurationController
+ 
+-    @Mock
+-    private lateinit var notificationLockscreenUserManager: NotificationLockscreenUserManager
+     @JvmField @Rule
+     val mockito = MockitoJUnit.rule()
+ 
+@@ -66,15 +63,12 @@ class KeyguardMediaControllerTest : SysuiTestCase() {
+         // default state is positive, media should show up
+         whenever(mediaHost.visible).thenReturn(true)
+         whenever(statusBarStateController.state).thenReturn(StatusBarState.KEYGUARD)
+-        whenever(notificationLockscreenUserManager.shouldShowLockscreenNotifications())
+-                .thenReturn(true)
+         whenever(mediaHost.hostView).thenReturn(hostView)
+         hostView.layoutParams = FrameLayout.LayoutParams(100, 100)
+         keyguardMediaController = KeyguardMediaController(
+             mediaHost,
+             bypassController,
+             statusBarStateController,
+-            notificationLockscreenUserManager,
+             context,
+             configurationController
+         )
+@@ -105,16 +99,6 @@ class KeyguardMediaControllerTest : SysuiTestCase() {
+         assertThat(mediaHeaderView.visibility).isEqualTo(visibility)
+     }
+ 
+-    @Test
+-    fun testHiddenOnKeyguard_whenNotificationsAreHidden() {
+-        whenever(notificationLockscreenUserManager.shouldShowLockscreenNotifications())
+-                .thenReturn(false)
+-
+-        keyguardMediaController.refreshMediaPosition()
+-
+-        assertThat(mediaHeaderView.visibility).isEqualTo(GONE)
+-    }
+-
+     @Test
+     fun testActivatesSplitShadeContainerInSplitShadeMode() {
+         val splitShadeContainer = FrameLayout(context)
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/media/MediaHierarchyManagerTest.kt b/packages/SystemUI/tests/src/com/android/systemui/media/MediaHierarchyManagerTest.kt
+index 7565fe1c5c0e..25561a126c3c 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/media/MediaHierarchyManagerTest.kt
++++ b/packages/SystemUI/tests/src/com/android/systemui/media/MediaHierarchyManagerTest.kt
+@@ -36,6 +36,7 @@ import com.android.systemui.statusbar.policy.ConfigurationController
+ import com.android.systemui.statusbar.policy.KeyguardStateController
+ import com.android.systemui.util.animation.UniqueObjectHostView
+ import junit.framework.Assert
++import com.google.common.truth.Truth.assertThat
+ import org.junit.Assert.assertNotNull
+ import org.junit.Before
+ import org.junit.Rule
+@@ -113,6 +114,7 @@ class MediaHierarchyManagerTest : SysuiTestCase() {
+                 keyguardViewController)
+         verify(wakefulnessLifecycle).addObserver(wakefullnessObserver.capture())
+         verify(statusBarStateController).addCallback(statusBarCallback.capture())
++        `when`(mediaCarouselController.updateHostVisibility).thenReturn({})
+         setupHost(lockHost, MediaHierarchyManager.LOCATION_LOCKSCREEN)
+         setupHost(qsHost, MediaHierarchyManager.LOCATION_QS)
+         setupHost(qqsHost, MediaHierarchyManager.LOCATION_QQS)
+@@ -250,4 +252,40 @@ class MediaHierarchyManagerTest : SysuiTestCase() {
+ 
+         verify(mediaCarouselController).closeGuts()
+     }
+-}
+\ No newline at end of file
++
++    @Test
++    fun keyguardState_allowedOnLockscreen_updateVisibility() {
++        `when`(notificationLockscreenUserManager.shouldShowLockscreenNotifications())
++                .thenReturn(true)
++
++        statusBarCallback.value.onStatePreChange(StatusBarState.SHADE, StatusBarState.KEYGUARD)
++        statusBarCallback.value.onStateChanged(StatusBarState.KEYGUARD)
++
++        verify(mediaCarouselController).updateHostVisibility
++        assertThat(mediaHiearchyManager.isLockedAndHidden()).isFalse()
++    }
++
++    @Test
++    fun keyguardState_notAllowedOnLockscreen_updateVisibility() {
++        `when`(notificationLockscreenUserManager.shouldShowLockscreenNotifications())
++                .thenReturn(false)
++
++        statusBarCallback.value.onStatePreChange(StatusBarState.SHADE, StatusBarState.KEYGUARD)
++        statusBarCallback.value.onStateChanged(StatusBarState.KEYGUARD)
++
++        verify(mediaCarouselController).updateHostVisibility
++        assertThat(mediaHiearchyManager.isLockedAndHidden()).isTrue()
++    }
++
++    @Test
++    fun keyguardGone_updateVisibility() {
++        `when`(notificationLockscreenUserManager.shouldShowLockscreenNotifications())
++                .thenReturn(false)
++
++        statusBarCallback.value.onStatePreChange(StatusBarState.KEYGUARD, StatusBarState.SHADE)
++        statusBarCallback.value.onStateChanged(StatusBarState.SHADE)
++
++        verify(mediaCarouselController).updateHostVisibility
++        assertThat(mediaHiearchyManager.isLockedAndHidden()).isFalse()
++    }
++}
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/qs/external/TileLifecycleManagerTest.java b/packages/SystemUI/tests/src/com/android/systemui/qs/external/TileLifecycleManagerTest.java
+index 0a428654f14a..7323a4a40ab9 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/qs/external/TileLifecycleManagerTest.java
++++ b/packages/SystemUI/tests/src/com/android/systemui/qs/external/TileLifecycleManagerTest.java
+@@ -22,13 +22,16 @@ import static org.junit.Assert.assertEquals;
+ import static org.mockito.Mockito.any;
+ import static org.mockito.Mockito.anyInt;
+ import static org.mockito.Mockito.anyString;
++import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ 
+ import android.content.ComponentName;
++import android.content.Context;
+ import android.content.Intent;
++import android.content.ServiceConnection;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.ServiceInfo;
+ import android.net.Uri;
+@@ -51,7 +54,7 @@ import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+-import org.mockito.Mockito;
++import org.mockito.ArgumentCaptor;
+ 
+ @SmallTest
+ @RunWith(AndroidJUnit4.class)
+@@ -59,10 +62,10 @@ public class TileLifecycleManagerTest extends SysuiTestCase {
+     private static final int TEST_FAIL_TIMEOUT = 5000;
+ 
+     private final PackageManagerAdapter mMockPackageManagerAdapter =
+-            Mockito.mock(PackageManagerAdapter.class);
++            mock(PackageManagerAdapter.class);
+     private final BroadcastDispatcher mMockBroadcastDispatcher =
+-            Mockito.mock(BroadcastDispatcher.class);
+-    private final IQSTileService.Stub mMockTileService = Mockito.mock(IQSTileService.Stub.class);
++            mock(BroadcastDispatcher.class);
++    private final IQSTileService.Stub mMockTileService = mock(IQSTileService.Stub.class);
+     private ComponentName mTileServiceComponentName;
+     private Intent mTileServiceIntent;
+     private UserHandle mUser;
+@@ -87,7 +90,7 @@ public class TileLifecycleManagerTest extends SysuiTestCase {
+         mThread.start();
+         mHandler = Handler.createAsync(mThread.getLooper());
+         mStateManager = new TileLifecycleManager(mHandler, mContext,
+-                Mockito.mock(IQSService.class), new Tile(),
++                mock(IQSService.class), new Tile(),
+                 mTileServiceIntent,
+                 mUser,
+                 mMockPackageManagerAdapter,
+@@ -247,4 +250,26 @@ public class TileLifecycleManagerTest extends SysuiTestCase {
+     public void testToggleableTile() throws Exception {
+         assertTrue(mStateManager.isToggleableTile());
+     }
++
++    @Test
++    public void testNullBindingCallsUnbind() {
++        Context mockContext = mock(Context.class);
++        // Binding has to succeed
++        when(mockContext.bindServiceAsUser(any(), any(), anyInt(), any())).thenReturn(true);
++        TileLifecycleManager manager = new TileLifecycleManager(mHandler, mockContext,
++                mock(IQSService.class),
++                new Tile(),
++                mTileServiceIntent,
++                mUser,
++                mMockPackageManagerAdapter,
++                mMockBroadcastDispatcher);
++
++        manager.setBindService(true);
++
++        ArgumentCaptor<ServiceConnection> captor = ArgumentCaptor.forClass(ServiceConnection.class);
++        verify(mockContext).bindServiceAsUser(any(), captor.capture(), anyInt(), any());
++
++        captor.getValue().onNullBinding(mTileServiceComponentName);
++        verify(mockContext).unbindService(captor.getValue());
++    }
+ }
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowTest.java b/packages/SystemUI/tests/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowTest.java
+index fa25c3f1e005..0bbf1223dcfc 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowTest.java
++++ b/packages/SystemUI/tests/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRowTest.java
+@@ -20,6 +20,10 @@ import static android.app.NotificationManager.IMPORTANCE_DEFAULT;
+ 
+ import static com.android.systemui.statusbar.NotificationEntryHelper.modifyRanking;
+ import static com.android.systemui.statusbar.notification.row.NotificationRowContentBinder.FLAG_CONTENT_VIEW_ALL;
++import static com.android.systemui.statusbar.notification.row.NotificationTestHelper.PKG;
++import static com.android.systemui.statusbar.notification.row.NotificationTestHelper.USER_HANDLE;
++
++import static com.google.common.truth.Truth.assertThat;
+ 
+ import static org.junit.Assert.assertEquals;
+ import static org.junit.Assert.assertFalse;
+@@ -36,6 +40,8 @@ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ 
+ import android.app.NotificationChannel;
++import android.content.Context;
++import android.os.UserHandle;
+ import android.testing.AndroidTestingRunner;
+ import android.testing.TestableLooper;
+ import android.testing.TestableLooper.RunWithLooper;
+@@ -46,6 +52,7 @@ import androidx.test.filters.SmallTest;
+ 
+ import com.android.internal.R;
+ import com.android.systemui.SysuiTestCase;
++import com.android.systemui.SysuiTestableContext;
+ import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
+ import com.android.systemui.plugins.statusbar.StatusBarStateController;
+ import com.android.systemui.statusbar.notification.AboveShelfChangedListener;
+@@ -330,4 +337,24 @@ public class ExpandableNotificationRowTest extends SysuiTestCase {
+ 
+         assertTrue(row.getIsNonblockable());
+     }
++
++    @Test
++    public void imageResolver_sameNotificationUser_usesContext() throws Exception {
++        ExpandableNotificationRow row = mNotificationTestHelper.createRow(PKG,
++                USER_HANDLE.getUid(1234), USER_HANDLE);
++
++        assertThat(row.getImageResolver().getContext()).isSameInstanceAs(mContext);
++    }
++
++    @Test
++    public void imageResolver_differentNotificationUser_createsUserContext() throws Exception {
++        UserHandle user = new UserHandle(33);
++        Context userContext = new SysuiTestableContext(mContext);
++        mContext.prepareCreateContextAsUser(user, userContext);
++
++        ExpandableNotificationRow row = mNotificationTestHelper.createRow(PKG,
++                user.getUid(1234), user);
++
++        assertThat(row.getImageResolver().getContext()).isSameInstanceAs(userContext);
++    }
+ }
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/wallet/ui/WalletScreenControllerTest.java b/packages/SystemUI/tests/src/com/android/systemui/wallet/ui/WalletScreenControllerTest.java
+index 01769e52c8d3..325d6a959abe 100644
+--- a/packages/SystemUI/tests/src/com/android/systemui/wallet/ui/WalletScreenControllerTest.java
++++ b/packages/SystemUI/tests/src/com/android/systemui/wallet/ui/WalletScreenControllerTest.java
+@@ -308,6 +308,31 @@ public class WalletScreenControllerTest extends SysuiTestCase {
+         assertEquals(GONE, mWalletView.getErrorView().getVisibility());
+     }
+ 
++    @Test
++    public void queryCards_hasCards_showCarousel_invalidIconSource_noIcon() {
++        GetWalletCardsResponse response =
++                new GetWalletCardsResponse(
++                        Collections.singletonList(createWalletCardWithInvalidIcon(mContext)), 0);
++
++        mController.queryWalletCards();
++        mTestableLooper.processAllMessages();
++
++        verify(mWalletClient).getWalletCards(any(), any(), mCallbackCaptor.capture());
++
++        QuickAccessWalletClient.OnWalletCardsRetrievedCallback callback =
++                mCallbackCaptor.getValue();
++
++        assertEquals(mController, callback);
++
++        callback.onWalletCardsRetrieved(response);
++        mTestableLooper.processAllMessages();
++
++        assertEquals(VISIBLE, mWalletView.getCardCarousel().getVisibility());
++        assertEquals(GONE, mWalletView.getEmptyStateView().getVisibility());
++        assertEquals(GONE, mWalletView.getErrorView().getVisibility());
++        assertEquals(null, mWalletView.getIcon().getDrawable());
++    }
++
+     @Test
+     public void queryCards_noCards_showEmptyState() {
+         GetWalletCardsResponse response = new GetWalletCardsResponse(Collections.EMPTY_LIST, 0);
+@@ -455,6 +480,25 @@ public class WalletScreenControllerTest extends SysuiTestCase {
+                 .build();
+     }
+ 
++    private WalletCard createWalletCardWithType(Context context, int cardType) {
++        PendingIntent pendingIntent =
++                PendingIntent.getActivity(context, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
++        return new WalletCard.Builder(CARD_ID_1, cardType, createIcon(), "•••• 1234", pendingIntent)
++                .setCardIcon(createIcon())
++                .setCardLabel("Hold to reader")
++                .build();
++    }
++
++    private WalletCard createWalletCardWithInvalidIcon(Context context) {
++        PendingIntent pendingIntent =
++                PendingIntent.getActivity(context, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
++        return new WalletCard.Builder(
++                CARD_ID_1, createIconWithInvalidSource(), "•••• 1234", pendingIntent)
++                .setCardIcon(createIconWithInvalidSource())
++                .setCardLabel("Hold to reader")
++                .build();
++    }
++
+     private WalletCard createCrazyWalletCard(Context context, boolean hasLabel) {
+         PendingIntent pendingIntent =
+                 PendingIntent.getActivity(context, 0, mWalletIntent, PendingIntent.FLAG_IMMUTABLE);
+@@ -468,6 +512,10 @@ public class WalletScreenControllerTest extends SysuiTestCase {
+         return Icon.createWithBitmap(Bitmap.createBitmap(70, 44, Bitmap.Config.ARGB_8888));
+     }
+ 
++    private static Icon createIconWithInvalidSource() {
++        return Icon.createWithContentUri("content://media/external/images/media");
++    }
++
+     private WalletCardViewInfo createCardViewInfo(WalletCard walletCard) {
+         return new WalletScreenController.QAWalletCardViewInfo(
+                 mContext, walletCard);
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index 05dcea265763..4a28a123c8d1 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -1919,10 +1919,13 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         boolean isUnlockingOrUnlocked = LocalServices.getService(UserManagerInternal.class)
+                     .isUserUnlockingOrUnlocked(userState.mUserId);
+ 
++        // Store the list of installed services.
++        mTempComponentNameSet.clear();
+         for (int i = 0, count = userState.mInstalledServices.size(); i < count; i++) {
+             AccessibilityServiceInfo installedService = userState.mInstalledServices.get(i);
+             ComponentName componentName = ComponentName.unflattenFromString(
+                     installedService.getId());
++            mTempComponentNameSet.add(componentName);
+ 
+             AccessibilityServiceConnection service = componentNameToServiceMap.get(componentName);
+ 
+@@ -1973,6 +1976,25 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+             audioManager.setAccessibilityServiceUids(mTempIntArray);
+         }
+         mActivityTaskManagerService.setAccessibilityServiceUids(mTempIntArray);
++        // If any services have been removed, remove them from the enabled list and the touch
++        // exploration granted list.
++        boolean anyServiceRemoved =
++                userState.mEnabledServices.removeIf((comp) -> !mTempComponentNameSet.contains(comp))
++                        || userState.mTouchExplorationGrantedServices.removeIf(
++                                (comp) -> !mTempComponentNameSet.contains(comp));
++        if (anyServiceRemoved) {
++            // Update the enabled services setting.
++            persistComponentNamesToSettingLocked(
++                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
++                    userState.mEnabledServices,
++                    userState.mUserId);
++            // Update the touch exploration granted services setting.
++            persistComponentNamesToSettingLocked(
++                    Settings.Secure.TOUCH_EXPLORATION_GRANTED_ACCESSIBILITY_SERVICES,
++                    userState.mTouchExplorationGrantedServices,
++                    userState.mUserId);
++        }
++        mTempComponentNameSet.clear();
+         updateAccessibilityEnabledSettingLocked(userState);
+     }
+ 
+diff --git a/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java b/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java
+index f5063ac4a023..c5812e54d435 100644
+--- a/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java
++++ b/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java
+@@ -170,6 +170,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+     // used to verify which request has successfully been received by the host.
+     private static final AtomicLong UPDATE_COUNTER = new AtomicLong();
+ 
++    // Hard limit of number of hosts an app can create, note that the app that hosts the widgets
++    // can have multiple instances of {@link AppWidgetHost}, typically in respect to different
++    // surfaces in the host app.
++    // @see AppWidgetHost
++    // @see AppWidgetHost#mHostId
++    private static final int MAX_NUMBER_OF_HOSTS_PER_PACKAGE = 20;
++    // Hard limit of number of widgets can be pinned by a host.
++    private static final int MAX_NUMBER_OF_WIDGETS_PER_HOST = 200;
++
+     private final BroadcastReceiver mBroadcastReceiver = new BroadcastReceiver() {
+         @Override
+         public void onReceive(Context context, Intent intent) {
+@@ -1698,7 +1707,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+         if (host != null) {
+             return host;
+         }
+-
++        ensureHostCountBeforeAddLocked(id);
+         host = new Host();
+         host.id = id;
+         mHosts.add(host);
+@@ -1706,6 +1715,24 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+         return host;
+     }
+ 
++    /**
++     * Ensures that the number of hosts for a package is less than the maximum number of hosts per
++     * package. If the number of hosts is greater than the maximum number of hosts per package, then
++     * removes the oldest host.
++     */
++    private void ensureHostCountBeforeAddLocked(HostId hostId) {
++        final List<Host> hosts = new ArrayList<>();
++        for (Host host : mHosts) {
++            if (host.id.uid == hostId.uid
++                    && host.id.packageName.equals(hostId.packageName)) {
++                hosts.add(host);
++            }
++        }
++        while (hosts.size() >= MAX_NUMBER_OF_HOSTS_PER_PACKAGE) {
++            deleteHostLocked(hosts.remove(0));
++        }
++    }
++
+     private void deleteHostLocked(Host host) {
+         final int N = host.widgets.size();
+         for (int i = N - 1; i >= 0; i--) {
+@@ -1776,6 +1803,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+                 mContext.unbindService(this);
+             }
+ 
++            @Override
++            public void onNullBinding(ComponentName name) {
++                mContext.unbindService(this);
++            }
++
+             @Override
+             public void onServiceDisconnected(ComponentName name) {
+                 // Do nothing
+@@ -1916,6 +1948,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+                                 mContext.unbindService(this);
+                             }
+ 
++                            @Override
++                            public void onNullBinding(ComponentName name) {
++                                mContext.unbindService(this);
++                            }
++
+                             @Override
+                             public void onServiceDisconnected(android.content.ComponentName name) {
+                                 // Do nothing
+@@ -2833,11 +2870,32 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+      * Adds the widget to mWidgets and tracks the package name in mWidgetPackages.
+      */
+     void addWidgetLocked(Widget widget) {
++        ensureWidgetCountBeforeAddLocked(widget);
+         mWidgets.add(widget);
+ 
+         onWidgetProviderAddedOrChangedLocked(widget);
+     }
+ 
++    /**
++     * Ensures that the widget count for the widget's host is not greater than the maximum
++     * number of widgets per host. If the count is greater than the maximum, removes oldest widgets
++     * from the host until the count is less than or equal to the maximum.
++     */
++    private void ensureWidgetCountBeforeAddLocked(Widget widget) {
++        if (widget.host == null || widget.host.id == null) {
++            return;
++        }
++        final List<Widget> widgetsInSameHost = new ArrayList<>();
++        for (Widget w : mWidgets) {
++            if (w.host != null && widget.host.id.equals(w.host.id)) {
++                widgetsInSameHost.add(w);
++            }
++        }
++        while (widgetsInSameHost.size() >= MAX_NUMBER_OF_WIDGETS_PER_HOST) {
++            removeWidgetLocked(widgetsInSameHost.remove(0));
++        }
++    }
++
+     /**
+      * Checks if the provider is assigned and updates the mWidgetPackages to track packages
+      * that have bound widgets.
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+index aa42e8deb581..0420d7f7f68e 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+@@ -30,8 +30,10 @@ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.app.ActivityManagerInternal;
+ import android.content.ComponentName;
++import android.content.Intent;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManager.NameNotFoundException;
++import android.content.pm.ResolveInfo;
+ import android.content.pm.ServiceInfo;
+ import android.graphics.Rect;
+ import android.metrics.LogMaker;
+@@ -236,6 +238,31 @@ final class AutofillManagerServiceImpl
+     @Override // from PerUserSystemService
+     protected ServiceInfo newServiceInfoLocked(@NonNull ComponentName serviceComponent)
+             throws NameNotFoundException {
++        final List<ResolveInfo> resolveInfos =
++                getContext().getPackageManager().queryIntentServicesAsUser(
++                    new Intent(AutofillService.SERVICE_INTERFACE),
++                    // The MATCH_INSTANT flag is added because curret autofill CTS module is
++                    // defined in one apk, which makes the test autofill service installed in a
++                    // instant app when the CTS tests are running in instant app mode.
++                    // TODO: Remove MATCH_INSTANT flag after completing refactoring the CTS module
++                    //       to make the test autofill service a separate apk.
++                    PackageManager.GET_META_DATA | PackageManager.MATCH_INSTANT,
++                    mUserId);
++        boolean serviceHasAutofillIntentFilter = false;
++        for (ResolveInfo resolveInfo : resolveInfos) {
++            final ServiceInfo serviceInfo = resolveInfo.serviceInfo;
++            if (serviceInfo.getComponentName().equals(serviceComponent)) {
++                serviceHasAutofillIntentFilter = true;
++                break;
++            }
++        }
++        if (!serviceHasAutofillIntentFilter) {
++            Slog.w(TAG,
++                    "Autofill service from '" + serviceComponent.getPackageName() + "' does"
++                            + "not have intent filter " + AutofillService.SERVICE_INTERFACE);
++            throw new SecurityException("Service does not declare intent filter "
++                            + AutofillService.SERVICE_INTERFACE);
++        }
+         mInfo = new AutofillServiceInfo(getContext(), serviceComponent, mUserId);
+         return mInfo.getServiceInfo();
+     }
+diff --git a/services/autofill/java/com/android/server/autofill/Helper.java b/services/autofill/java/com/android/server/autofill/Helper.java
+index 48113a81cca5..5f36496a2284 100644
+--- a/services/autofill/java/com/android/server/autofill/Helper.java
++++ b/services/autofill/java/com/android/server/autofill/Helper.java
+@@ -23,7 +23,10 @@ import android.app.ActivityManager;
+ import android.app.assist.AssistStructure;
+ import android.app.assist.AssistStructure.ViewNode;
+ import android.app.assist.AssistStructure.WindowNode;
++import android.app.slice.Slice;
++import android.app.slice.SliceItem;
+ import android.content.ComponentName;
++import android.graphics.drawable.Icon;
+ import android.metrics.LogMaker;
+ import android.service.autofill.Dataset;
+ import android.service.autofill.InternalSanitizer;
+@@ -47,7 +50,6 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ 
+-
+ public final class Helper {
+ 
+     private static final String TAG = "AutofillHelper";
+@@ -85,7 +87,7 @@ public final class Helper {
+         final AtomicBoolean permissionsOk = new AtomicBoolean(true);
+ 
+         rView.visitUris(uri -> {
+-            int uriOwnerId = android.content.ContentProvider.getUserIdFromUri(uri);
++            int uriOwnerId = android.content.ContentProvider.getUserIdFromUri(uri, userId);
+             boolean allowed = uriOwnerId == userId;
+             permissionsOk.set(allowed && permissionsOk.get());
+         });
+@@ -117,6 +119,48 @@ public final class Helper {
+         return (ok ? rView : null);
+     }
+ 
++    /**
++     * Checks the URI permissions of the icon in the slice, to see if the current userId is able to
++     * access it.
++     *
++     * <p>Returns null if slice contains user inaccessible icons
++     *
++     * <p>TODO: instead of returning a null Slice when the current userId cannot access an icon,
++     * return a reconstructed Slice without the icons. This is currently non-trivial since there are
++     * no public methods to generically add SliceItems to Slices
++     */
++    public static @Nullable Slice sanitizeSlice(Slice slice) {
++        if (slice == null) {
++            return null;
++        }
++
++        int userId = ActivityManager.getCurrentUser();
++
++        // Recontruct the Slice, filtering out bad icons
++        for (SliceItem sliceItem : slice.getItems()) {
++            if (!sliceItem.getFormat().equals(SliceItem.FORMAT_IMAGE)) {
++                // Not an image slice
++                continue;
++            }
++
++            Icon icon = sliceItem.getIcon();
++            if (icon.getType() !=  Icon.TYPE_URI
++                    && icon.getType() != Icon.TYPE_URI_ADAPTIVE_BITMAP) {
++                // No URIs to sanitize
++                continue;
++            }
++
++            int iconUriId = android.content.ContentProvider.getUserIdFromUri(icon.getUri(), userId);
++
++            if (iconUriId != userId) {
++                Slog.w(TAG, "sanitizeSlice() user: " + userId + " cannot access icons in Slice");
++                return null;
++            }
++        }
++
++        return slice;
++    }
++
+ 
+     @Nullable
+     static AutofillId[] toArray(@Nullable ArraySet<AutofillId> set) {
+diff --git a/services/autofill/java/com/android/server/autofill/ui/RemoteInlineSuggestionViewConnector.java b/services/autofill/java/com/android/server/autofill/ui/RemoteInlineSuggestionViewConnector.java
+index 46d435d8811d..83caf743a39a 100644
+--- a/services/autofill/java/com/android/server/autofill/ui/RemoteInlineSuggestionViewConnector.java
++++ b/services/autofill/java/com/android/server/autofill/ui/RemoteInlineSuggestionViewConnector.java
+@@ -27,6 +27,7 @@ import android.service.autofill.InlinePresentation;
+ import android.util.Slog;
+ 
+ import com.android.server.LocalServices;
++import com.android.server.autofill.Helper;
+ import com.android.server.autofill.RemoteInlineSuggestionRenderService;
+ import com.android.server.inputmethod.InputMethodManagerInternal;
+ 
+@@ -39,12 +40,9 @@ import java.util.function.Consumer;
+ final class RemoteInlineSuggestionViewConnector {
+     private static final String TAG = RemoteInlineSuggestionViewConnector.class.getSimpleName();
+ 
+-    @Nullable
+-    private final RemoteInlineSuggestionRenderService mRemoteRenderService;
+-    @NonNull
+-    private final InlinePresentation mInlinePresentation;
+-    @Nullable
+-    private final IBinder mHostInputToken;
++    @Nullable private final RemoteInlineSuggestionRenderService mRemoteRenderService;
++    @NonNull private final InlinePresentation mInlinePresentation;
++    @Nullable private final IBinder mHostInputToken;
+     private final int mDisplayId;
+     private final int mUserId;
+     private final int mSessionId;
+@@ -78,8 +76,12 @@ final class RemoteInlineSuggestionViewConnector {
+      *
+      * @return true if the call is made to the remote renderer service, false otherwise.
+      */
+-    public boolean renderSuggestion(int width, int height,
+-            @NonNull IInlineSuggestionUiCallback callback) {
++    public boolean renderSuggestion(
++            int width, int height, @NonNull IInlineSuggestionUiCallback callback) {
++        if (Helper.sanitizeSlice(mInlinePresentation.getSlice()) == null) {
++            if (sDebug) Slog.d(TAG, "Skipped rendering inline suggestion.");
++            return false;
++        }
+         if (mRemoteRenderService != null) {
+             if (sDebug) Slog.d(TAG, "Request to recreate the UI");
+             mRemoteRenderService.renderSuggestion(callback, mInlinePresentation, width, height,
+diff --git a/services/autofill/java/com/android/server/autofill/ui/SaveUi.java b/services/autofill/java/com/android/server/autofill/ui/SaveUi.java
+index 49df4a8b66ed..39f59236bac2 100644
+--- a/services/autofill/java/com/android/server/autofill/ui/SaveUi.java
++++ b/services/autofill/java/com/android/server/autofill/ui/SaveUi.java
+@@ -427,7 +427,8 @@ final class SaveUi {
+                     }
+                     final BatchUpdates batchUpdates = pair.second;
+                     // First apply the updates...
+-                    final RemoteViews templateUpdates = batchUpdates.getUpdates();
++                    final RemoteViews templateUpdates =
++                            Helper.sanitizeRemoteView(batchUpdates.getUpdates());
+                     if (templateUpdates != null) {
+                         if (sDebug) Slog.d(TAG, "Applying template updates for batch update #" + i);
+                         templateUpdates.reapply(context, customSubtitleView);
+diff --git a/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java b/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java
+index c9caf62fc146..62761ee4e9b4 100644
+--- a/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java
++++ b/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java
+@@ -86,12 +86,11 @@ import android.os.Handler;
+ import android.os.IBinder;
+ import android.os.IInterface;
+ import android.os.Parcel;
++import android.os.ParcelFileDescriptor;
+ import android.os.PowerWhitelistManager;
+ import android.os.Process;
+ import android.os.RemoteException;
+-import android.os.ResultReceiver;
+ import android.os.ServiceManager;
+-import android.os.ShellCallback;
+ import android.os.ShellCommand;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+@@ -172,6 +171,7 @@ public class CompanionDeviceManagerService extends SystemService implements Bind
+ 
+     private static final int ASSOCIATE_WITHOUT_PROMPT_MAX_PER_TIME_WINDOW = 5;
+     private static final long ASSOCIATE_WITHOUT_PROMPT_WINDOW_MS = 60 * 60 * 1000; // 60 min;
++    private static final int MAX_CN_LENGTH = 500;
+ 
+     private static final String XML_TAG_ASSOCIATIONS = "associations";
+     private static final String XML_TAG_ASSOCIATION = "association";
+@@ -428,10 +428,8 @@ public class CompanionDeviceManagerService extends SystemService implements Bind
+             mCallingPackage = callingPackage;
+             request.setCallingPackage(callingPackage);
+ 
+-            if (mayAssociateWithoutPrompt(callingPackage, userId)) {
+-                Slog.i(LOG_TAG, "setSkipPrompt(true)");
+-                request.setSkipPrompt(true);
+-            }
++            request.setSkipPrompt(mayAssociateWithoutPrompt(callingPackage, userId));
++
+             callback.asBinder().linkToDeath(CompanionDeviceManagerService.this /* recipient */, 0);
+ 
+             AndroidFuture<String> fetchProfileDescription =
+@@ -555,6 +553,9 @@ public class CompanionDeviceManagerService extends SystemService implements Bind
+             String callingPackage = component.getPackageName();
+             checkCanCallNotificationApi(callingPackage);
+             int userId = getCallingUserId();
++            if (component.flattenToString().length() > MAX_CN_LENGTH) {
++                throw new IllegalArgumentException("Component name is too long.");
++            }
+             final long identity = Binder.clearCallingIdentity();
+             try {
+                 return PendingIntent.getActivityAsUser(getContext(),
+@@ -698,10 +699,12 @@ public class CompanionDeviceManagerService extends SystemService implements Bind
+         }
+ 
+         @Override
+-        public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
+-                String[] args, ShellCallback callback, ResultReceiver resultReceiver)
+-                throws RemoteException {
+-            new ShellCmd().exec(this, in, out, err, args, callback, resultReceiver);
++        public int handleShellCommand(@NonNull ParcelFileDescriptor in,
++                @NonNull ParcelFileDescriptor out, @NonNull ParcelFileDescriptor err,
++                @NonNull String[] args) {
++            return new ShellCmd()
++                    .exec(this, in.getFileDescriptor(), out.getFileDescriptor(),
++                            err.getFileDescriptor(), args);
+         }
+ 
+         @Override
+diff --git a/services/core/java/com/android/server/accounts/AccountManagerService.java b/services/core/java/com/android/server/accounts/AccountManagerService.java
+index 48c2ab5ebd43..d971e08168e7 100644
+--- a/services/core/java/com/android/server/accounts/AccountManagerService.java
++++ b/services/core/java/com/android/server/accounts/AccountManagerService.java
+@@ -184,6 +184,7 @@ public class AccountManagerService
+ 
+     final MessageHandler mHandler;
+ 
++    private static final int TIMEOUT_DELAY_MS = 1000 * 60 * 15;
+     // Messages that can be sent on mHandler
+     private static final int MESSAGE_TIMED_OUT = 3;
+     private static final int MESSAGE_COPY_SHARED_ACCOUNT = 4;
+@@ -1171,6 +1172,10 @@ public class AccountManagerService
+                             obsoleteAuthType.add(type);
+                             // And delete it from the TABLE_META
+                             accountsDb.deleteMetaByAuthTypeAndUid(type, uid);
++                        } else if (knownUid != null && knownUid != uid) {
++                            Slog.w(TAG, "authenticator no longer exist for type " + type);
++                            obsoleteAuthType.add(type);
++                            accountsDb.deleteMetaByAuthTypeAndUid(type, uid);
+                         }
+                     }
+                 }
+@@ -3066,6 +3071,12 @@ public class AccountManagerService
+                                         "the type and name should not be empty");
+                                 return;
+                             }
++                            if (!type.equals(mAccountType)) {
++                                onError(AccountManager.ERROR_CODE_INVALID_RESPONSE,
++                                        "incorrect account type");
++                                return;
++                            }
++
+                             Account resultAccount = new Account(name, type);
+                             if (!customTokens) {
+                                 saveAuthTokenToDatabase(
+@@ -3558,6 +3569,11 @@ public class AccountManagerService
+ 
+             // Strip auth token from result.
+             result.remove(AccountManager.KEY_AUTHTOKEN);
++            if (!checkKeyIntent(Binder.getCallingUid(), result)) {
++                onError(AccountManager.ERROR_CODE_INVALID_RESPONSE,
++                        "invalid intent in bundle returned");
++                return;
++            }
+ 
+             if (Log.isLoggable(TAG, Log.VERBOSE)) {
+                 Log.v(TAG,
+@@ -4840,6 +4856,7 @@ public class AccountManagerService
+             synchronized (mSessions) {
+                 mSessions.put(toString(), this);
+             }
++            scheduleTimeout();
+             if (response != null) {
+                 try {
+                     response.asBinder().linkToDeath(this, 0 /* flags */);
+@@ -4889,6 +4906,9 @@ public class AccountManagerService
+                 if (resolveInfo == null) {
+                     return false;
+                 }
++                if ("content".equals(intent.getScheme())) {
++                    return false;
++                }
+                 ActivityInfo targetActivityInfo = resolveInfo.activityInfo;
+                 int targetUid = targetActivityInfo.applicationInfo.uid;
+                 PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
+@@ -4903,6 +4923,8 @@ public class AccountManagerService
+                     Log.e(TAG, String.format(tmpl, activityName, pkgName, mAccountType));
+                     return false;
+                 }
++                intent.setComponent(targetActivityInfo.getComponentName());
++                bundle.putParcelable(AccountManager.KEY_INTENT, intent);
+                 return true;
+             } finally {
+                 Binder.restoreCallingIdentity(bid);
+@@ -4924,13 +4946,14 @@ public class AccountManagerService
+             Bundle simulateBundle = p.readBundle();
+             p.recycle();
+             Intent intent = bundle.getParcelable(AccountManager.KEY_INTENT);
+-            if (intent != null && intent.getClass() != Intent.class) {
+-                return false;
+-            }
+             Intent simulateIntent = simulateBundle.getParcelable(AccountManager.KEY_INTENT);
+             if (intent == null) {
+                 return (simulateIntent == null);
+             }
++            if (intent.getClass() != Intent.class || simulateIntent.getClass() != Intent.class) {
++                return false;
++            }
++
+             if (!intent.filterEquals(simulateIntent)) {
+                 return false;
+             }
+@@ -5006,6 +5029,11 @@ public class AccountManagerService
+             }
+         }
+ 
++        private void scheduleTimeout() {
++            mHandler.sendMessageDelayed(
++                    mHandler.obtainMessage(MESSAGE_TIMED_OUT, this), TIMEOUT_DELAY_MS);
++        }
++
+         public void cancelTimeout() {
+             mHandler.removeMessages(MESSAGE_TIMED_OUT, this);
+         }
+@@ -5042,6 +5070,9 @@ public class AccountManagerService
+ 
+         public void onTimedOut() {
+             IAccountManagerResponse response = getResponseAndClose();
++            if (Log.isLoggable(TAG, Log.VERBOSE)) {
++                Log.v(TAG, "Session.onTimedOut");
++            }
+             if (response != null) {
+                 try {
+                     response.onError(AccountManager.ERROR_CODE_REMOTE_EXCEPTION,
+@@ -5126,6 +5157,11 @@ public class AccountManagerService
+                     } else {
+                         if (mStripAuthTokenFromResult) {
+                             result.remove(AccountManager.KEY_AUTHTOKEN);
++                            if (!checkKeyIntent(Binder.getCallingUid(), result)) {
++                                onError(AccountManager.ERROR_CODE_INVALID_RESPONSE,
++                                        "invalid intent in bundle returned");
++                                return;
++                            }
+                         }
+                         if (Log.isLoggable(TAG, Log.VERBOSE)) {
+                             Log.v(TAG, getClass().getSimpleName()
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index cd669b4ba42b..d120db676b72 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -3704,6 +3704,22 @@ public class ActivityManagerService extends IActivityManager.Stub
+             throw new SecurityException(msg);
+         }
+ 
++        final int callingUid = Binder.getCallingUid();
++        final int callingPid = Binder.getCallingPid();
++
++        ProcessRecord proc;
++        synchronized (mPidsSelfLocked) {
++            proc = mPidsSelfLocked.get(callingPid);
++        }
++        if (callingUid >= FIRST_APPLICATION_UID
++                && (proc == null || !proc.info.isSystemApp())) {
++            final String msg = "Permission Denial: killAllBackgroundProcesses() from pid="
++                    + callingPid + ", uid=" + callingUid + " is not allowed";
++            Slog.w(TAG, msg);
++            // Silently return to avoid existing apps from crashing.
++            return;
++        }
++
+         final long callingId = Binder.clearCallingIdentity();
+         try {
+             synchronized (this) {
+@@ -3744,22 +3760,6 @@ public class ActivityManagerService extends IActivityManager.Stub
+             throw new SecurityException(msg);
+         }
+ 
+-        final int callingUid = Binder.getCallingUid();
+-        final int callingPid = Binder.getCallingPid();
+-
+-        ProcessRecord proc;
+-        synchronized (mPidsSelfLocked) {
+-            proc = mPidsSelfLocked.get(callingPid);
+-        }
+-        if (callingUid >= FIRST_APPLICATION_UID
+-                && (proc == null || !proc.info.isSystemApp())) {
+-            final String msg = "Permission Denial: killAllBackgroundProcesses() from pid="
+-                    + callingPid + ", uid=" + callingUid + " is not allowed";
+-            Slog.w(TAG, msg);
+-            // Silently return to avoid existing apps from crashing.
+-            return;
+-        }
+-
+         final long callingId = Binder.clearCallingIdentity();
+         try {
+             synchronized (this) {
+@@ -5050,7 +5050,20 @@ public class ActivityManagerService extends IActivityManager.Stub
+                 intent = new Intent(Intent.ACTION_MAIN);
+             }
+             try {
+-                target.send(code, intent, resolvedType, allowlistToken, null,
++                if (allowlistToken != null) {
++                    final int callingUid = Binder.getCallingUid();
++                    final String packageName;
++                    final long token = Binder.clearCallingIdentity();
++                    try {
++                        packageName = AppGlobals.getPackageManager().getNameForUid(callingUid);
++                    } finally {
++                        Binder.restoreCallingIdentity(token);
++                    }
++                    Slog.wtf(TAG, "Send a non-null allowlistToken to a non-PI target."
++                            + " Calling package: " + packageName + "; intent: " + intent
++                            + "; options: " + options);
++                }
++                target.send(code, intent, resolvedType, null, null,
+                         requiredPermission, options);
+             } catch (RemoteException e) {
+             }
+diff --git a/services/core/java/com/android/server/am/ConnectionRecord.java b/services/core/java/com/android/server/am/ConnectionRecord.java
+index 916127126117..2e2ac4ad1543 100644
+--- a/services/core/java/com/android/server/am/ConnectionRecord.java
++++ b/services/core/java/com/android/server/am/ConnectionRecord.java
+@@ -68,6 +68,7 @@ final class ConnectionRecord {
+             Context.BIND_NOT_VISIBLE,
+             Context.BIND_NOT_PERCEPTIBLE,
+             Context.BIND_INCLUDE_CAPABILITIES,
++            Context.BIND_DENY_ACTIVITY_STARTS,
+     };
+     private static final int[] BIND_PROTO_ENUMS = new int[] {
+             ConnectionRecordProto.AUTO_CREATE,
+@@ -87,6 +88,7 @@ final class ConnectionRecord {
+             ConnectionRecordProto.NOT_VISIBLE,
+             ConnectionRecordProto.NOT_PERCEPTIBLE,
+             ConnectionRecordProto.INCLUDE_CAPABILITIES,
++            ConnectionRecordProto.DENY_ACTIVITY_STARTS,
+     };
+ 
+     void dump(PrintWriter pw, String prefix) {
+@@ -226,6 +228,9 @@ final class ConnectionRecord {
+         if ((flags & Context.BIND_NOT_PERCEPTIBLE) != 0) {
+             sb.append("!PRCP ");
+         }
++        if ((flags & Context.BIND_DENY_ACTIVITY_STARTS) != 0) {
++            sb.append("BALFD ");
++        }
+         if ((flags & Context.BIND_INCLUDE_CAPABILITIES) != 0) {
+             sb.append("CAPS ");
+         }
+diff --git a/services/core/java/com/android/server/am/ProcessServiceRecord.java b/services/core/java/com/android/server/am/ProcessServiceRecord.java
+index 8f77b87f5308..1f689b3ce928 100644
+--- a/services/core/java/com/android/server/am/ProcessServiceRecord.java
++++ b/services/core/java/com/android/server/am/ProcessServiceRecord.java
+@@ -23,6 +23,7 @@ import android.util.ArrayMap;
+ import android.util.ArraySet;
+ 
+ import com.android.internal.annotations.GuardedBy;
++import com.android.server.wm.WindowProcessController;
+ 
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
+@@ -323,19 +324,21 @@ final class ProcessServiceRecord {
+         return mConnections.size();
+     }
+ 
+-    void addBoundClientUid(int clientUid) {
++    void addBoundClientUid(int clientUid, String clientPackageName, int bindFlags) {
+         mBoundClientUids.add(clientUid);
+-        mApp.getWindowProcessController().setBoundClientUids(mBoundClientUids);
++        mApp.getWindowProcessController()
++                .addBoundClientUid(clientUid, clientPackageName, bindFlags);
+     }
+ 
+     void updateBoundClientUids() {
++        clearBoundClientUids();
+         if (mServices.isEmpty()) {
+-            clearBoundClientUids();
+             return;
+         }
+         // grab a set of clientUids of all mConnections of all services
+         final ArraySet<Integer> boundClientUids = new ArraySet<>();
+         final int serviceCount = mServices.size();
++        WindowProcessController controller = mApp.getWindowProcessController();
+         for (int j = 0; j < serviceCount; j++) {
+             final ArrayMap<IBinder, ArrayList<ConnectionRecord>> conns =
+                     mServices.valueAt(j).getConnections();
+@@ -343,12 +346,13 @@ final class ProcessServiceRecord {
+             for (int conni = 0; conni < size; conni++) {
+                 ArrayList<ConnectionRecord> c = conns.valueAt(conni);
+                 for (int i = 0; i < c.size(); i++) {
+-                    boundClientUids.add(c.get(i).clientUid);
++                    ConnectionRecord cr = c.get(i);
++                    boundClientUids.add(cr.clientUid);
++                    controller.addBoundClientUid(cr.clientUid, cr.clientPackageName, cr.flags);
+                 }
+             }
+         }
+         mBoundClientUids = boundClientUids;
+-        mApp.getWindowProcessController().setBound
