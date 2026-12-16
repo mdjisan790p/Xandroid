@@ -1,3 +1,52 @@
+diff --git a/apps/Chrome/Android.mk b/apps/Chrome/Android.mk
+index 1b87b26..6a24cc9 100644
+--- a/apps/Chrome/Android.mk
++++ b/apps/Chrome/Android.mk
+@@ -22,6 +22,7 @@ include $(BUILD_PREBUILT)
+ 
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := TrichromeLibrary
++LOCAL_DEX_PREOPT := false
+ LOCAL_MODULE_OWNER := google
+ LOCAL_MODULE_CLASS := APPS
+ LOCAL_MODULE_TAGS := optional
+diff --git a/apps/Chrome/Chrome_arm64.apk b/apps/Chrome/Chrome_arm64.apk
+index d1fb045..2fa188a 100644
+Binary files a/apps/Chrome/Chrome_arm64.apk and b/apps/Chrome/Chrome_arm64.apk differ
+diff --git a/apps/Chrome/TrichromeLibrary_arm64.apk b/apps/Chrome/TrichromeLibrary_arm64.apk
+index 952c396..3e4925b 100644
+Binary files a/apps/Chrome/TrichromeLibrary_arm64.apk and b/apps/Chrome/TrichromeLibrary_arm64.apk differ
+diff --git a/apps/Gmail2/Gmail2_arm64.apk b/apps/Gmail2/Gmail2_arm64.apk
+index c99e8c0..ff8626a 100644
+Binary files a/apps/Gmail2/Gmail2_arm64.apk and b/apps/Gmail2/Gmail2_arm64.apk differ
+diff --git a/apps/GmsCore/GmsCore_arm64.apk b/apps/GmsCore/GmsCore_arm64.apk
+index 155de57..544d34e 100644
+Binary files a/apps/GmsCore/GmsCore_arm64.apk and b/apps/GmsCore/GmsCore_arm64.apk differ
+diff --git a/apps/GmsCore/GmsCore_arm64_xxhdpi.apk b/apps/GmsCore/GmsCore_arm64_xxhdpi.apk
+index 9959387..544d34e 100644
+Binary files a/apps/GmsCore/GmsCore_arm64_xxhdpi.apk and b/apps/GmsCore/GmsCore_arm64_xxhdpi.apk differ
+diff --git a/apps/LatinImeGoogle/LatinImeGoogle_arm64.apk b/apps/LatinImeGoogle/LatinImeGoogle_arm64.apk
+index b1932ad..c339a78 100644
+Binary files a/apps/LatinImeGoogle/LatinImeGoogle_arm64.apk and b/apps/LatinImeGoogle/LatinImeGoogle_arm64.apk differ
+diff --git a/apps/Maps/Maps_arm64.apk b/apps/Maps/Maps_arm64.apk
+index 27c0bb5..5ecf992 100644
+Binary files a/apps/Maps/Maps_arm64.apk and b/apps/Maps/Maps_arm64.apk differ
+diff --git a/apps/Phonesky/Phonesky_arm64.apk b/apps/Phonesky/Phonesky_arm64.apk
+index 1e05f53..58b5a76 100644
+Binary files a/apps/Phonesky/Phonesky_arm64.apk and b/apps/Phonesky/Phonesky_arm64.apk differ
+diff --git a/apps/SearchLauncher/AndroidManifest.xml b/apps/SearchLauncher/AndroidManifest.xml
+index d5ffded..03548bc 100644
+--- a/apps/SearchLauncher/AndroidManifest.xml
++++ b/apps/SearchLauncher/AndroidManifest.xml
+@@ -51,7 +51,7 @@
+         android:fullBackupOnly="true"
+         android:fullBackupContent="@xml/backupscheme"
+         android:hardwareAccelerated="true"
+-        android:icon="@drawable/ic_launcher_home"
++        android:icon="@mipmap/ic_launcher"
+         android:label="@string/derived_app_name"
+         android:largeHeap="@bool/config_largeHeap"
+         android:restoreAnyVersion="true"
 diff --git a/apps/Velvet/Android.mk b/apps/Velvet/Android.mk
 index e61c371..1639e79 100644
 --- a/apps/Velvet/Android.mk
@@ -10,6 +59,27 @@ index e61c371..1639e79 100644
  LOCAL_SRC_FILES := OfflineVoiceRecognitionLanguagePacks/en-US/$$(LOCAL_MODULE)
  include $$(BUILD_PREBUILT)
  endef
+diff --git a/apps/Velvet/Velvet_arm64.apk b/apps/Velvet/Velvet_arm64.apk
+index c70d3a4..9e5fd20 100644
+Binary files a/apps/Velvet/Velvet_arm64.apk and b/apps/Velvet/Velvet_arm64.apk differ
+diff --git a/apps/WebViewGoogle/WebViewGoogle_arm64.apk b/apps/WebViewGoogle/WebViewGoogle_arm64.apk
+index 45d18ce..b3daacd 100644
+Binary files a/apps/WebViewGoogle/WebViewGoogle_arm64.apk and b/apps/WebViewGoogle/WebViewGoogle_arm64.apk differ
+diff --git a/apps/Wellbeing/Wellbeing.apk b/apps/Wellbeing/Wellbeing.apk
+index f8735aa..64c48b0 100644
+Binary files a/apps/Wellbeing/Wellbeing.apk and b/apps/Wellbeing/Wellbeing.apk differ
+diff --git a/apps/YouTube/YouTube_arm64_hdpi.apk b/apps/YouTube/YouTube_arm64_hdpi.apk
+index cdce624..d7b9376 100644
+Binary files a/apps/YouTube/YouTube_arm64_hdpi.apk and b/apps/YouTube/YouTube_arm64_hdpi.apk differ
+diff --git a/apps/YouTube/YouTube_arm64_mdpi.apk b/apps/YouTube/YouTube_arm64_mdpi.apk
+index 87a6b3e..d7b9376 100644
+Binary files a/apps/YouTube/YouTube_arm64_mdpi.apk and b/apps/YouTube/YouTube_arm64_mdpi.apk differ
+diff --git a/apps/YouTube/YouTube_arm64_xhdpi.apk b/apps/YouTube/YouTube_arm64_xhdpi.apk
+index d2956af..d7b9376 100644
+Binary files a/apps/YouTube/YouTube_arm64_xhdpi.apk and b/apps/YouTube/YouTube_arm64_xhdpi.apk differ
+diff --git a/apps/YouTube/YouTube_arm64_xxhdpi.apk b/apps/YouTube/YouTube_arm64_xxhdpi.apk
+index 346a10a..d7b9376 100644
+Binary files a/apps/YouTube/YouTube_arm64_xxhdpi.apk and b/apps/YouTube/YouTube_arm64_xxhdpi.apk differ
 diff --git a/etc/preferred-apps/Android.bp b/etc/preferred-apps/Android.bp
 deleted file mode 100644
 index 9686077..0000000
@@ -742,3 +812,46 @@ index 332da49..0000000
 -<config>
 -    <feature name="com.google.android.feature.WELLBEING" />
 -</config>
+diff --git a/overlay/gms_overlay/frameworks/base/packages/SystemUI/res/values/config.xml b/overlay/gms_overlay/frameworks/base/packages/SystemUI/res/values/config.xml
+index 85bbbc4..9689211 100644
+--- a/overlay/gms_overlay/frameworks/base/packages/SystemUI/res/values/config.xml
++++ b/overlay/gms_overlay/frameworks/base/packages/SystemUI/res/values/config.xml
+@@ -20,7 +20,7 @@
+ <resources>
+     <!-- The default tiles to display in QuickSettings -->
+     <string name="quick_settings_tiles_default" translatable="false">
+-        wifi,bt,dnd,flashlight,rotation,battery,cell,airplane,night,screenrecord,custom(com.google.android.gms/.nearby.sharing.SharingTileService)
++        wifi,bt,dnd,flashlight,afa,ramcleaner,frontflash,rotation,battery,cell,airplane,night,screenrecord,custom(com.google.android.gms/.nearby.sharing.SharingTileService)
+     </string>
+ 
+     <!-- Controls can query 2 preferred applications for limited number of suggested controls.
+diff --git a/products/gms.mk b/products/gms.mk
+index 8bcadb3..7dbebe0 100644
+--- a/products/gms.mk
++++ b/products/gms.mk
+@@ -85,7 +85,6 @@ PRODUCT_PACKAGES += \
+ # GMS sample application packages
+ PRODUCT_PACKAGES += \
+     GmsSampleIntegration \
+-    SearchLauncherQuickStep
+ 
+ PRODUCT_PRODUCT_PROPERTIES += \
+     ro.setupwizard.rotation_locked=true \
+diff --git a/products/gms_eea_type4c.mk b/products/gms_eea_type4c.mk
+index 0b24614..f431c46 100644
+--- a/products/gms_eea_type4c.mk
++++ b/products/gms_eea_type4c.mk
+@@ -6,4 +6,3 @@ PRODUCT_PACKAGES += \
+     Velvet \
+     Chrome \
+     GmsEEAType4cIntegration \
+-    SearchLauncherQuickStep
+diff --git a/products/gms_eea_v2_type4c.mk b/products/gms_eea_v2_type4c.mk
+index d91d059..b21a8e7 100644
+--- a/products/gms_eea_v2_type4c.mk
++++ b/products/gms_eea_v2_type4c.mk
+@@ -7,4 +7,3 @@ PRODUCT_PACKAGES += \
+     Chrome \
+     SearchSelector \
+     GmsEEAType4cIntegration \
+-    SearchLauncherQuickStep
