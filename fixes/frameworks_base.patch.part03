@@ -1,0 +1,1662 @@
+ClientUids(mBoundClientUids);
+     }
+ 
+     void addBoundClientUidsOfNewService(ServiceRecord sr) {
+@@ -359,15 +363,18 @@ final class ProcessServiceRecord {
+         for (int conni = conns.size() - 1; conni >= 0; conni--) {
+             ArrayList<ConnectionRecord> c = conns.valueAt(conni);
+             for (int i = 0; i < c.size(); i++) {
+-                mBoundClientUids.add(c.get(i).clientUid);
++                ConnectionRecord cr = c.get(i);
++                mBoundClientUids.add(cr.clientUid);
++                mApp.getWindowProcessController()
++                        .addBoundClientUid(cr.clientUid, cr.clientPackageName, cr.flags);
++
+             }
+         }
+-        mApp.getWindowProcessController().setBoundClientUids(mBoundClientUids);
+     }
+ 
+     void clearBoundClientUids() {
+         mBoundClientUids.clear();
+-        mApp.getWindowProcessController().setBoundClientUids(mBoundClientUids);
++        mApp.getWindowProcessController().clearBoundClientUids();
+     }
+ 
+     @GuardedBy("mService")
+diff --git a/services/core/java/com/android/server/am/ServiceRecord.java b/services/core/java/com/android/server/am/ServiceRecord.java
+index e36898fee387..8cadce8f3207 100644
+--- a/services/core/java/com/android/server/am/ServiceRecord.java
++++ b/services/core/java/com/android/server/am/ServiceRecord.java
+@@ -684,7 +684,7 @@ final class ServiceRecord extends Binder implements ComponentName.WithComponentN
+ 
+         // if we have a process attached, add bound client uid of this connection to it
+         if (app != null) {
+-            app.mServices.addBoundClientUid(c.clientUid);
++            app.mServices.addBoundClientUid(c.clientUid, c.clientPackageName, c.flags);
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/app/XandroidAppLockService.java b/services/core/java/com/android/server/app/XandroidAppLockService.java
+index 5d645f4ae093..34778f690fed 100644
+--- a/services/core/java/com/android/server/app/XandroidAppLockService.java
++++ b/services/core/java/com/android/server/app/XandroidAppLockService.java
+@@ -28,6 +28,7 @@ import android.content.ComponentName;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.IIntentSender;
+ import android.content.IntentFilter;
+ import android.content.IntentSender;
+ import android.database.ContentObserver;
+@@ -429,7 +430,7 @@ public final class XandroidAppLockService extends SystemService {
+         android.os.Bundle options = info.checkedOptions != null
+                 ? info.checkedOptions.toBundle()
+                 : ActivityOptions.makeBasic().toBundle();
+-        IBinder senderBinder = mAtmInternal.getIntentSender(
++        IIntentSender senderBinder = mAtmInternal.getIntentSender(
+                 ActivityManager.INTENT_SENDER_ACTIVITY,
+                 info.callingPackage,
+                 info.callingFeatureId,
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 759099f89b76..cb7b15e17133 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -3436,6 +3436,10 @@ public class AppOpsService extends IAppOpsService.Stub {
+             return new SyncNotedAppOp(AppOpsManager.MODE_ERRORED, code, attributionTag,
+                     packageName);
+         }
++        if (proxyAttributionTag != null
++                && !isAttributionTagDefined(packageName, proxyPackageName, proxyAttributionTag)) {
++            proxyAttributionTag = null;
++        }
+ 
+         synchronized (this) {
+             final Ops ops = getOpsLocked(uid, packageName, attributionTag,
+@@ -3950,6 +3954,10 @@ public class AppOpsService extends IAppOpsService.Stub {
+             return new SyncNotedAppOp(AppOpsManager.MODE_ERRORED, code, attributionTag,
+                     packageName);
+         }
++        if (proxyAttributionTag != null
++                && !isAttributionTagDefined(packageName, proxyPackageName, proxyAttributionTag)) {
++            proxyAttributionTag = null;
++        }
+ 
+         boolean isRestricted = false;
+         int startType = START_TYPE_FAILED;
+@@ -4644,6 +4652,36 @@ public class AppOpsService extends IAppOpsService.Stub {
+         return false;
+     }
+ 
++    /**
++     * Checks to see if the attribution tag is defined in either package or proxyPackage.
++     * This method is intended for ProxyAttributionTag validation and returns false
++     * if it does not exist in either one of them.
++     *
++     * @param packageName Name of the package
++     * @param proxyPackageName Name of the proxy package
++     * @param attributionTag attribution tag to be checked
++     *
++     * @return boolean specifying if attribution tag is valid or not
++     */
++    private boolean isAttributionTagDefined(@Nullable String packageName,
++            @Nullable String proxyPackageName,
++            @Nullable String attributionTag) {
++        if (packageName == null) {
++            return false;
++        } else if (attributionTag == null) {
++            return true;
++        }
++        PackageManagerInternal pmInt = LocalServices.getService(PackageManagerInternal.class);
++        if (proxyPackageName != null) {
++            AndroidPackage proxyPkg = pmInt.getPackage(proxyPackageName);
++            if (proxyPkg != null && isAttributionInPackage(proxyPkg, attributionTag)) {
++                return true;
++            }
++        }
++        AndroidPackage pkg = pmInt.getPackage(packageName);
++        return isAttributionInPackage(pkg, attributionTag);
++    }
++
+     /**
+      * Get (and potentially create) ops.
+      *
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index 43081d27eef3..ca92e8aa995a 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -1006,7 +1006,7 @@ public class ClipboardService extends SystemService {
+                         getContext().getString(R.string.pasted_from_clipboard, callingAppLabel);
+                 Slog.i(TAG, message);
+                 Toast.makeText(
+-                        getContext(), UiThread.get().getLooper(), message, Toast.LENGTH_SHORT)
++                        getContext(), UiThread.get().getLooper(), message, Toast.LENGTH_LONG)
+                         .show();
+             } catch (PackageManager.NameNotFoundException e) {
+                 // do nothing
+diff --git a/services/core/java/com/android/server/content/SyncManager.java b/services/core/java/com/android/server/content/SyncManager.java
+index 53c13c7a1268..58652f1e16f7 100644
+--- a/services/core/java/com/android/server/content/SyncManager.java
++++ b/services/core/java/com/android/server/content/SyncManager.java
+@@ -221,7 +221,8 @@ public class SyncManager {
+ 
+     /** Flags used when connecting to a sync adapter service */
+     private static final int SYNC_ADAPTER_CONNECTION_FLAGS = Context.BIND_AUTO_CREATE
+-            | Context.BIND_NOT_FOREGROUND | Context.BIND_ALLOW_OOM_MANAGEMENT;
++            | Context.BIND_NOT_FOREGROUND | Context.BIND_ALLOW_OOM_MANAGEMENT
++            | Context.BIND_DENY_ACTIVITY_STARTS;
+ 
+     /** Singleton instance. */
+     @GuardedBy("SyncManager.class")
+diff --git a/services/core/java/com/android/server/media/MediaRoute2ProviderServiceProxy.java b/services/core/java/com/android/server/media/MediaRoute2ProviderServiceProxy.java
+index 21f61ca3978a..30d374e5e59f 100644
+--- a/services/core/java/com/android/server/media/MediaRoute2ProviderServiceProxy.java
++++ b/services/core/java/com/android/server/media/MediaRoute2ProviderServiceProxy.java
+@@ -238,7 +238,8 @@ final class MediaRoute2ProviderServiceProxy extends MediaRoute2Provider
+             service.setComponent(mComponentName);
+             try {
+                 mBound = mContext.bindServiceAsUser(service, this,
+-                        Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE,
++                        Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE
++                                | Context.BIND_DENY_ACTIVITY_STARTS,
+                         new UserHandle(mUserId));
+                 if (!mBound && DEBUG) {
+                     Slog.d(TAG, this + ": Bind failed");
+diff --git a/services/core/java/com/android/server/media/MediaSessionRecord.java b/services/core/java/com/android/server/media/MediaSessionRecord.java
+index 046bce876180..529813d4d6a8 100644
+--- a/services/core/java/com/android/server/media/MediaSessionRecord.java
++++ b/services/core/java/com/android/server/media/MediaSessionRecord.java
+@@ -1099,12 +1099,14 @@ public class MediaSessionRecord implements IBinder.DeathRecipient, MediaSessionR
+ 
+         @Override
+         public IBinder getBinderForSetQueue() throws RemoteException {
+-            return new ParcelableListBinder<QueueItem>((list) -> {
+-                synchronized (mLock) {
+-                    mQueue = list;
+-                }
+-                mHandler.post(MessageHandler.MSG_UPDATE_QUEUE);
+-            });
++            return new ParcelableListBinder<QueueItem>(
++                    QueueItem.class,
++                    (list) -> {
++                        synchronized (mLock) {
++                            mQueue = list;
++                        }
++                        mHandler.post(MessageHandler.MSG_UPDATE_QUEUE);
++                    });
+         }
+ 
+         @Override
+diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
+index 2c426cdbc55c..457ab0b810ae 100644
+--- a/services/core/java/com/android/server/notification/ManagedServices.java
++++ b/services/core/java/com/android/server/notification/ManagedServices.java
+@@ -157,7 +157,9 @@ abstract public class ManagedServices {
+     // List of approved packages or components (by user, then by primary/secondary) that are
+     // allowed to be bound as managed services. A package or component appearing in this list does
+     // not mean that we are currently bound to said package/component.
+-    protected ArrayMap<Integer, ArrayMap<Boolean, ArraySet<String>>> mApproved = new ArrayMap<>();
++    @GuardedBy("mApproved")
++    protected final ArrayMap<Integer, ArrayMap<Boolean, ArraySet<String>>> mApproved =
++            new ArrayMap<>();
+ 
+     // List of packages or components (by user) that are configured to be enabled/disabled
+     // explicitly by the user
+@@ -905,6 +907,23 @@ abstract public class ManagedServices {
+         return false;
+     }
+ 
++    protected boolean isPackageOrComponentAllowedWithPermission(ComponentName component,
++            int userId) {
++        if (!(isPackageOrComponentAllowed(component.flattenToString(), userId)
++                || isPackageOrComponentAllowed(component.getPackageName(), userId))) {
++            return false;
++        }
++        return componentHasBindPermission(component, userId);
++    }
++
++    private boolean componentHasBindPermission(ComponentName component, int userId) {
++        ServiceInfo info = getServiceInfo(component, userId);
++        if (info == null) {
++            return false;
++        }
++        return mConfig.bindPermission.equals(info.permission);
++    }
++
+     boolean isPackageOrComponentUserSet(String pkgOrComponent, int userId) {
+         synchronized (mApproved) {
+             ArraySet<String> services = mUserSetServices.get(userId);
+@@ -962,6 +981,7 @@ abstract public class ManagedServices {
+                     for (int uid : uidList) {
+                         if (isPackageAllowed(pkgName, UserHandle.getUserId(uid))) {
+                             anyServicesInvolved = true;
++                            trimApprovedListsForInvalidServices(pkgName, UserHandle.getUserId(uid));
+                         }
+                     }
+                 }
+@@ -1091,8 +1111,7 @@ abstract public class ManagedServices {
+             for (int i = 0; i < userIds.size(); i++) {
+                 final int userId = userIds.get(i);
+                 if (enabled) {
+-                    if (isPackageOrComponentAllowed(component.flattenToString(), userId)
+-                            || isPackageOrComponentAllowed(component.getPackageName(), userId)) {
++                    if (isPackageOrComponentAllowedWithPermission(component, userId)) {
+                         registerServiceLocked(component, userId);
+                     } else {
+                         Slog.d(TAG, component + " no longer has permission to be bound");
+@@ -1231,6 +1250,33 @@ abstract public class ManagedServices {
+         return removed;
+     }
+ 
++    private void trimApprovedListsForInvalidServices(String packageName, int userId) {
++        synchronized (mApproved) {
++            final ArrayMap<Boolean, ArraySet<String>> approvedByType = mApproved.get(userId);
++            if (approvedByType == null) {
++                return;
++            }
++            for (int i = 0; i < approvedByType.size(); i++) {
++                final ArraySet<String> approved = approvedByType.valueAt(i);
++                for (int j = approved.size() - 1; j >= 0; j--) {
++                    final String approvedPackageOrComponent = approved.valueAt(j);
++                    if (TextUtils.equals(getPackageName(approvedPackageOrComponent), packageName)) {
++                        final ComponentName component = ComponentName.unflattenFromString(
++                                approvedPackageOrComponent);
++                        if (component != null && !componentHasBindPermission(component, userId)) {
++                            approved.removeAt(j);
++                            if (DEBUG) {
++                                Slog.v(TAG, "Removing " + approvedPackageOrComponent
++                                        + " from approved list; no bind permission found "
++                                        + mConfig.bindPermission);
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++
+     protected String getPackageName(String packageOrComponent) {
+         final ComponentName component = ComponentName.unflattenFromString(packageOrComponent);
+         if (component != null) {
+@@ -1416,28 +1462,20 @@ abstract public class ManagedServices {
+             final int userId = componentsToBind.keyAt(i);
+             final Set<ComponentName> add = componentsToBind.get(userId);
+             for (ComponentName component : add) {
+-                try {
+-                    ServiceInfo info = mPm.getServiceInfo(component,
+-                            PackageManager.GET_META_DATA
+-                                    | PackageManager.MATCH_DIRECT_BOOT_AWARE
+-                                    | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
+-                            userId);
+-                    if (info == null) {
+-                        Slog.w(TAG, "Not binding " + getCaption() + " service " + component
+-                                + ": service not found");
+-                        continue;
+-                    }
+-                    if (!mConfig.bindPermission.equals(info.permission)) {
+-                        Slog.w(TAG, "Not binding " + getCaption() + " service " + component
+-                                + ": it does not require the permission " + mConfig.bindPermission);
+-                        continue;
+-                    }
+-                    Slog.v(TAG,
+-                            "enabling " + getCaption() + " for " + userId + ": " + component);
+-                    registerService(info, userId);
+-                } catch (RemoteException e) {
+-                    e.rethrowFromSystemServer();
++                ServiceInfo info = getServiceInfo(component, userId);
++                if (info == null) {
++                    Slog.w(TAG, "Not binding " + getCaption() + " service " + component
++                            + ": service not found");
++                    continue;
+                 }
++                if (!mConfig.bindPermission.equals(info.permission)) {
++                    Slog.w(TAG, "Not binding " + getCaption() + " service " + component
++                            + ": it does not require the permission " + mConfig.bindPermission);
++                    continue;
++                }
++                Slog.v(TAG,
++                        "enabling " + getCaption() + " for " + userId + ": " + component);
++                registerService(info, userId);
+             }
+         }
+     }
+@@ -1458,6 +1496,15 @@ abstract public class ManagedServices {
+         }
+     }
+ 
++    @VisibleForTesting
++    void reregisterService(final ComponentName cn, final int userId) {
++        // If rebinding a package that died, ensure it still has permission
++        // after the rebind delay
++        if (isPackageOrComponentAllowedWithPermission(cn, userId)) {
++            registerService(cn, userId);
++        }
++    }
++
+     /**
+      * Inject a system service into the management list.
+      */
+@@ -1559,7 +1606,7 @@ abstract public class ManagedServices {
+                             mHandler.postDelayed(new Runnable() {
+                                     @Override
+                                     public void run() {
+-                                        registerService(name, userid);
++                                        reregisterService(name, userid);
+                                     }
+                                }, ON_BINDING_DIED_REBIND_DELAY_MS);
+                         } else {
+@@ -1691,6 +1738,19 @@ abstract public class ManagedServices {
+         }
+     }
+ 
++    private ServiceInfo getServiceInfo(ComponentName component, int userId) {
++        try {
++            return mPm.getServiceInfo(component,
++                    PackageManager.GET_META_DATA
++                            | PackageManager.MATCH_DIRECT_BOOT_AWARE
++                            | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
++                    userId);
++        } catch (RemoteException e) {
++            e.rethrowFromSystemServer();
++        }
++        return null;
++    }
++
+     public class ManagedServiceInfo implements IBinder.DeathRecipient {
+         public IInterface service;
+         public ComponentName component;
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 4fe9b8162a51..797a5f863b73 100755
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -600,7 +600,7 @@ public class NotificationManagerService extends SystemService {
+ 
+     private static final int MY_UID = Process.myUid();
+     private static final int MY_PID = Process.myPid();
+-    private static final IBinder ALLOWLIST_TOKEN = new Binder();
++    static final IBinder ALLOWLIST_TOKEN = new Binder();
+     protected RankingHandler mRankingHandler;
+     private long mLastOverRateLogTime;
+     private float mMaxPackageEnqueueRate = DEFAULT_MAX_NOTIFICATION_ENQUEUE_RATE;
+@@ -3228,8 +3228,19 @@ public class NotificationManagerService extends SystemService {
+                                 null /* options */);
+                         record = getToastRecord(callingUid, callingPid, pkg, isSystemToast, token,
+                                 text, callback, duration, windowToken, displayId, textCallback);
+-                        mToastQueue.add(record);
+-                        index = mToastQueue.size() - 1;
++
++                        // Insert system toasts at the front of the queue
++                        int systemToastInsertIdx = mToastQueue.size();
++                        if (isSystemToast) {
++                            systemToastInsertIdx = getInsertIndexForSystemToastLocked();
++                        }
++                        if (systemToastInsertIdx < mToastQueue.size()) {
++                            index = systemToastInsertIdx;
++                            mToastQueue.add(index, record);
++                        } else {
++                            mToastQueue.add(record);
++                            index = mToastQueue.size() - 1;
++                        }
+                         keepProcessAliveForToastIfNeededLocked(callingPid);
+                     }
+                     // If it's at index 0, it's the current toast.  It doesn't matter if it's
+@@ -3245,6 +3256,23 @@ public class NotificationManagerService extends SystemService {
+             }
+         }
+ 
++        @GuardedBy("mToastQueue")
++        private int getInsertIndexForSystemToastLocked() {
++            // If there are other system toasts: insert after the last one
++            int idx = 0;
++            for (ToastRecord r : mToastQueue) {
++                if (idx == 0 && mIsCurrentToastShown) {
++                    idx++;
++                    continue;
++                }
++                if (!r.isSystemToast) {
++                    return idx;
++                }
++                idx++;
++            }
++            return idx;
++        }
++
+         private boolean checkCanEnqueueToast(String pkg, int callingUid,
+                 boolean isAppRenderedToast, boolean isSystemToast) {
+             final boolean isPackageSuspended = isPackagePaused(pkg);
+@@ -4244,7 +4272,7 @@ public class NotificationManagerService extends SystemService {
+                     // Remove background token before returning notification to untrusted app, this
+                     // ensures the app isn't able to perform background operations that are
+                     // associated with notification interactions.
+-                    notification.clearAllowlistToken();
++                    notification.overrideAllowlistToken(null);
+                     return new StatusBarNotification(
+                             sbn.getPackageName(),
+                             sbn.getOpPkg(),
+@@ -4576,8 +4604,10 @@ public class NotificationManagerService extends SystemService {
+                             for (int userId : mUm.getProfileIds(info.userid, false)) {
+                                 try {
+                                     int uid = getUidForPackageAndUser(pkg, UserHandle.of(userId));
+-                                    VersionedPackage vp = new VersionedPackage(pkg, uid);
+-                                    nlf.addPackage(vp);
++                                    if (uid != INVALID_UID) {
++                                        VersionedPackage vp = new VersionedPackage(pkg, uid);
++                                        nlf.addPackage(vp);
++                                    }
+                                 } catch (Exception e) {
+                                     // pkg doesn't exist on that user; skip
+                                 }
+@@ -5446,6 +5476,10 @@ public class NotificationManagerService extends SystemService {
+             Objects.requireNonNull(user);
+ 
+             verifyPrivilegedListener(token, user, false);
++
++            final NotificationChannel originalChannel = mPreferencesHelper.getNotificationChannel(
++                    pkg, getUidForPackageAndUser(pkg, user), channel.getId(), true);
++            verifyPrivilegedListenerUriPermission(Binder.getCallingUid(), channel, originalChannel);
+             updateNotificationChannelInt(pkg, getUidForPackageAndUser(pkg, user), channel, true);
+         }
+ 
+@@ -5525,6 +5559,24 @@ public class NotificationManagerService extends SystemService {
+             }
+         }
+ 
++        private void verifyPrivilegedListenerUriPermission(int sourceUid,
++                @NonNull NotificationChannel updateChannel,
++                @Nullable NotificationChannel originalChannel) {
++            // Check that the NLS has the required permissions to access the channel
++            final Uri soundUri = updateChannel.getSound();
++            final Uri originalSoundUri =
++                    (originalChannel != null) ? originalChannel.getSound() : null;
++            if (soundUri != null && !Objects.equals(originalSoundUri, soundUri)) {
++                Binder.withCleanCallingIdentity(() -> {
++                    mUgmInternal.checkGrantUriPermission(sourceUid, null,
++                            ContentProvider.getUriWithoutUserId(soundUri),
++                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
++                            ContentProvider.getUserIdFromUri(soundUri,
++                            UserHandle.getUserId(sourceUid)));
++                });
++            }
++        }
++
+         private int getUidForPackageAndUser(String pkg, UserHandle user) throws RemoteException {
+             int uid = INVALID_UID;
+             final long identity = Binder.clearCallingIdentity();
+@@ -6212,6 +6264,15 @@ public class NotificationManagerService extends SystemService {
+                     + " trying to post for invalid pkg " + pkg + " in user " + incomingUserId);
+         }
+ 
++        IBinder allowlistToken = notification.getAllowlistToken();
++        if (allowlistToken != null && allowlistToken != ALLOWLIST_TOKEN) {
++            throw new SecurityException(
++                    "Unexpected allowlist token received from " + callingUid);
++        }
++        // allowlistToken is populated by unparceling, so it can be null if the notification was
++        // posted from inside system_server. Ensure it's the expected value.
++        notification.overrideAllowlistToken(ALLOWLIST_TOKEN);
++
+         checkRestrictedCategories(notification);
+ 
+         // Fix the notification as best we can.
+@@ -6965,6 +7026,11 @@ public class NotificationManagerService extends SystemService {
+         @Override
+         public void run() {
+             synchronized (mNotificationLock) {
++                // allowlistToken is populated by unparceling, so it will be absent if the
++                // EnqueueNotificationRunnable is created directly by NMS (as we do for group
++                // summaries) instead of via notify(). Fix that.
++                r.getNotification().overrideAllowlistToken(ALLOWLIST_TOKEN);
++
+                 final Long snoozeAt =
+                         mSnoozeHelper.getSnoozeTimeForUnpostedNotification(
+                                 r.getUser().getIdentifier(),
+diff --git a/services/core/java/com/android/server/notification/SnoozeHelper.java b/services/core/java/com/android/server/notification/SnoozeHelper.java
+index f3b92eaf6473..966560359b39 100644
+--- a/services/core/java/com/android/server/notification/SnoozeHelper.java
++++ b/services/core/java/com/android/server/notification/SnoozeHelper.java
+@@ -141,13 +141,29 @@ public class SnoozeHelper {
+ 
+     protected boolean canSnooze(int numberToSnooze) {
+         synchronized (mLock) {
+-            if ((mPackages.size() + numberToSnooze) > CONCURRENT_SNOOZE_LIMIT) {
++            if ((mPackages.size() + numberToSnooze) > CONCURRENT_SNOOZE_LIMIT
++                || (countPersistedNotificationsLocked() + numberToSnooze)
++                > CONCURRENT_SNOOZE_LIMIT) {
+                 return false;
+             }
+         }
+         return true;
+     }
+ 
++    private int countPersistedNotificationsLocked() {
++        int numNotifications = 0;
++        for (ArrayMap<String, String> persistedWithContext :
++                mPersistedSnoozedNotificationsWithContext.values()) {
++            numNotifications += persistedWithContext.size();
++        }
++        for (ArrayMap<String, Long> persistedWithDuration :
++                mPersistedSnoozedNotifications.values()) {
++            numNotifications += persistedWithDuration.size();
++        }
++        return numNotifications;
++    }
++
++
+     @NonNull
+     protected Long getSnoozeTimeForUnpostedNotification(int userId, String pkg, String key) {
+         Long time = null;
+@@ -450,6 +466,11 @@ public class SnoozeHelper {
+                 mPackages.remove(groupSummaryKey);
+                 mUsers.remove(groupSummaryKey);
+ 
++                final String trimmedKey = getTrimmedString(groupSummaryKey);
++                removeRecordLocked(pkg, trimmedKey, userId, mPersistedSnoozedNotifications);
++                removeRecordLocked(pkg, trimmedKey, userId,
++                      mPersistedSnoozedNotificationsWithContext);
++
+                 if (record != null && !record.isCanceled) {
+                     Runnable runnable = () -> {
+                         MetricsLogger.action(record.getLogMaker()
+diff --git a/services/core/java/com/android/server/pm/PackageInstallerService.java b/services/core/java/com/android/server/pm/PackageInstallerService.java
+index 2ca3e8f1bc1b..310c56ef1260 100644
+--- a/services/core/java/com/android/server/pm/PackageInstallerService.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerService.java
+@@ -47,6 +47,7 @@ import android.content.pm.PackageItemInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ParceledListSlice;
+ import android.content.pm.VersionedPackage;
++import android.content.pm.parsing.ParsingPackageUtils;
+ import android.graphics.Bitmap;
+ import android.net.Uri;
+ import android.os.Binder;
+@@ -601,17 +602,27 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
+ 
+         // App package name and label length is restricted so that really long strings aren't
+         // written to disk.
+-        if (params.appPackageName != null
+-                && params.appPackageName.length() > SessionParams.MAX_PACKAGE_NAME_LENGTH) {
++        if (params.appPackageName != null && !isValidPackageName(params.appPackageName)) {
+             params.appPackageName = null;
+         }
+ 
+         params.appLabel = TextUtils.trimToSize(params.appLabel,
+                 PackageItemInfo.MAX_SAFE_LABEL_LENGTH);
+ 
+-        String requestedInstallerPackageName = (params.installerPackageName != null
+-                && params.installerPackageName.length() < SessionParams.MAX_PACKAGE_NAME_LENGTH)
+-                ? params.installerPackageName : installerPackageName;
++        // Validate requested installer package name.
++        if (params.installerPackageName != null && !isValidPackageName(
++                params.installerPackageName)) {
++            params.installerPackageName = null;
++        }
++
++        // Validate installer package name.
++        if (installerPackageName != null && !isValidPackageName(installerPackageName)) {
++            installerPackageName = null;
++        }
++
++        String requestedInstallerPackageName =
++                params.installerPackageName != null ? params.installerPackageName
++                        : installerPackageName;
+ 
+         if ((callingUid == Process.SHELL_UID) || (callingUid == Process.ROOT_UID)) {
+             params.installFlags |= PackageManager.INSTALL_FROM_ADB;
+@@ -935,6 +946,19 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
+         throw new IllegalStateException("Failed to allocate session ID");
+     }
+ 
++    private static boolean isValidPackageName(@NonNull String packageName) {
++        if (packageName.length() > SessionParams.MAX_PACKAGE_NAME_LENGTH) {
++            return false;
++        }
++        // "android" is a valid package name
++        String errorMessage = ParsingPackageUtils.validateName(
++                packageName, /* requireSeparator= */ false, /* requireFilename */ true);
++        if (errorMessage != null) {
++            return false;
++        }
++        return true;
++    }
++
+     private File getTmpSessionDir(String volumeUuid) {
+         return Environment.getDataAppDirectory(volumeUuid);
+     }
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 489d2adce78b..61f87c18bb26 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -16392,6 +16392,9 @@ public class PackageManagerService extends IPackageManager.Stub
+                     (installFlags & PackageManager.INSTALL_INSTANT_APP) != 0;
+             final boolean fullApp =
+                     (installFlags & PackageManager.INSTALL_FULL_APP) != 0;
++            final boolean isPackageDeviceAdmin = isPackageDeviceAdmin(packageName, userId);
++            final boolean isProtectedPackage = mProtectedPackages != null
++                    && mProtectedPackages.isPackageStateProtected(userId, packageName);
+ 
+             // writer
+             synchronized (mLock) {
+@@ -16399,6 +16402,10 @@ public class PackageManagerService extends IPackageManager.Stub
+                 if (pkgSetting == null) {
+                     return PackageManager.INSTALL_FAILED_INVALID_URI;
+                 }
++                if (instantApp && (pkgSetting.isSystem() || isUpdatedSystemApp(pkgSetting)
++                        || isPackageDeviceAdmin || isProtectedPackage)) {
++                    return PackageManager.INSTALL_FAILED_INVALID_URI;
++                }
+                 if (!canViewInstantApps(callingUid, UserHandle.getUserId(callingUid))) {
+                     // only allow the existing package to be used if it's installed as a full
+                     // application for at least one user
+@@ -28960,10 +28967,20 @@ public class PackageManagerService extends IPackageManager.Stub
+         }
+     }
+ 
+-    private void applyMimeGroupChanges(String packageName, String mimeGroup) {
++    private void applyMimeGroupChanges(String packageName, String mimeGroup,
++            List<Integer> packageUids) {
+         if (mComponentResolver.updateMimeGroup(packageName, mimeGroup)) {
+-            Binder.withCleanCallingIdentity(() ->
+-                    clearPackagePreferredActivities(packageName, UserHandle.USER_ALL));
++            Binder.withCleanCallingIdentity(() -> {
++                clearPackagePreferredActivities(packageName, UserHandle.USER_ALL);
++                // Send the ACTION_PACKAGE_CHANGED when the mimeGroup has changes
++                final ArrayList<String> components = new ArrayList<>(
++                        Collections.singletonList(packageName));
++                final String reason = "The mimeGroup is changed";
++                for (int i = 0; i < packageUids.size(); i++) {
++                    sendPackageChangedBroadcast(packageName, true /* dontKillApp */,
++                            components, packageUids.get(i), reason);
++                }
++            });
+         }
+ 
+         mPmInternal.writeSettings(false);
+@@ -28973,11 +28990,23 @@ public class PackageManagerService extends IPackageManager.Stub
+     public void setMimeGroup(String packageName, String mimeGroup, List<String> mimeTypes) {
+         enforceOwnerRights(packageName, Binder.getCallingUid());
+         final boolean changed;
++        final List<Integer> packageUids = new ArrayList<Integer>();
+         synchronized (mLock) {
+-            changed = mSettings.getPackageLPr(packageName).setMimeGroup(mimeGroup, mimeTypes);
++            final PackageSetting ps = mSettings.getPackageLPr(packageName);
++            changed = ps.setMimeGroup(mimeGroup, mimeTypes);
++            if (changed) {
++                final int appId = ps.appId;
++                final int[] userIds = resolveUserIds(UserHandle.USER_ALL);
++                for (int i = 0; i < userIds.length; i++) {
++                    final int userId = userIds[i];
++                    if (ps.getInstalled(userId)) {
++                        packageUids.add(UserHandle.getUid(userId, appId));
++                    }
++                }
++            }
+         }
+         if (changed) {
+-            applyMimeGroupChanges(packageName, mimeGroup);
++            applyMimeGroupChanges(packageName, mimeGroup, packageUids);
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/pm/ShortcutPackage.java b/services/core/java/com/android/server/pm/ShortcutPackage.java
+index 57f7d8ee3734..eac2898e805c 100644
+--- a/services/core/java/com/android/server/pm/ShortcutPackage.java
++++ b/services/core/java/com/android/server/pm/ShortcutPackage.java
+@@ -32,6 +32,7 @@ import android.app.appsearch.SearchResult;
+ import android.app.appsearch.SearchResults;
+ import android.app.appsearch.SearchSpec;
+ import android.app.appsearch.SetSchemaRequest;
++import android.app.usage.UsageStatsManagerInternal;
+ import android.content.ComponentName;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+@@ -46,6 +47,7 @@ import android.graphics.drawable.Icon;
+ import android.os.Binder;
+ import android.os.PersistableBundle;
+ import android.os.StrictMode;
++import android.os.SystemClock;
+ import android.text.format.Formatter;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
+@@ -56,6 +58,7 @@ import android.util.TypedXmlPullParser;
+ import android.util.TypedXmlSerializer;
+ import android.util.Xml;
+ 
++import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.infra.AndroidFuture;
+ import com.android.internal.util.ArrayUtils;
+@@ -158,6 +161,9 @@ class ShortcutPackage extends ShortcutPackageItem {
+     private static final String KEY_BITMAPS = "bitmaps";
+     private static final String KEY_BITMAP_BYTES = "bitmapBytes";
+ 
++    @VisibleForTesting
++    public static final int REPORT_USAGE_BUFFER_SIZE = 3;
++
+     private final Object mLock = new Object();
+ 
+     /**
+@@ -195,6 +201,9 @@ class ShortcutPackage extends ShortcutPackageItem {
+     private boolean mIsNewApp;
+     private List<ShortcutInfo> mManifestShortcuts;
+ 
++    @GuardedBy("mLock")
++    private List<Long> mLastReportedTime = new ArrayList<>();
++
+     private ShortcutPackage(ShortcutUser shortcutUser,
+             int packageUserId, String packageName, ShortcutPackageInfo spi) {
+         super(shortcutUser, packageUserId, packageName,
+@@ -1691,6 +1700,30 @@ class ShortcutPackage extends ShortcutPackageItem {
+         return condition[0];
+     }
+ 
++    void reportShortcutUsed(@NonNull final UsageStatsManagerInternal usageStatsManagerInternal,
++            @NonNull final String shortcutId) {
++        synchronized (mLock) {
++            final long currentTS = SystemClock.elapsedRealtime();
++            final ShortcutService s = mShortcutUser.mService;
++            if (mLastReportedTime.isEmpty()
++                    || mLastReportedTime.size() < REPORT_USAGE_BUFFER_SIZE) {
++                mLastReportedTime.add(currentTS);
++            } else if (currentTS - mLastReportedTime.get(0) > s.mSaveDelayMillis) {
++                mLastReportedTime.remove(0);
++                mLastReportedTime.add(currentTS);
++            } else {
++                return;
++            }
++            final long token = s.injectClearCallingIdentity();
++            try {
++                usageStatsManagerInternal.reportShortcutUsage(getPackageName(), shortcutId,
++                        getUser().getUserId());
++            } finally {
++                s.injectRestoreCallingIdentity(token);
++            }
++        }
++    }
++
+     public void dump(@NonNull PrintWriter pw, @NonNull String prefix, DumpFilter filter) {
+         pw.println();
+ 
+diff --git a/services/core/java/com/android/server/pm/ShortcutService.java b/services/core/java/com/android/server/pm/ShortcutService.java
+index 6ae45686ec5a..63a1e6437622 100644
+--- a/services/core/java/com/android/server/pm/ShortcutService.java
++++ b/services/core/java/com/android/server/pm/ShortcutService.java
+@@ -361,7 +361,7 @@ public class ShortcutService extends IShortcutService.Stub {
+     private CompressFormat mIconPersistFormat;
+     private int mIconPersistQuality;
+ 
+-    private int mSaveDelayMillis;
++    int mSaveDelayMillis;
+ 
+     private final IPackageManager mIPackageManager;
+     private final PackageManagerInternal mPackageManagerInternal;
+@@ -2253,11 +2253,11 @@ public class ShortcutService extends IShortcutService.Stub {
+                 List<ShortcutInfo> changedShortcuts = new ArrayList<>();
+                 List<ShortcutInfo> removedShortcuts = null;
+ 
++                final ShortcutPackage ps;
+                 synchronized (mLock) {
+                     throwIfUserLockedL(userId);
+ 
+-                    final ShortcutPackage ps = getPackageShortcutsForPublisherLocked(packageName,
+-                            userId);
++                    ps = getPackageShortcutsForPublisherLocked(packageName, userId);
+ 
+                     ps.ensureNotImmutable(shortcut.getId(), /*ignoreInvisible=*/ true);
+                     fillInDefaultActivity(Arrays.asList(shortcut));
+@@ -2295,7 +2295,7 @@ public class ShortcutService extends IShortcutService.Stub {
+ 
+                 packageShortcutsChanged(packageName, userId, changedShortcuts, removedShortcuts);
+ 
+-                reportShortcutUsedInternal(packageName, shortcut.getId(), userId);
++                ps.reportShortcutUsed(mUsageStatsManagerInternal, shortcut.getId());
+ 
+                 verifyStates();
+ 
+@@ -2874,11 +2874,11 @@ public class ShortcutService extends IShortcutService.Stub {
+                             shortcutId, packageName, userId));
+                 }
+ 
++                final ShortcutPackage ps;
+                 synchronized (mLock) {
+                     throwIfUserLockedL(userId);
+ 
+-                    final ShortcutPackage ps = getPackageShortcutsForPublisherLocked(packageName,
+-                            userId);
++                    ps = getPackageShortcutsForPublisherLocked(packageName, userId);
+ 
+                     if (ps.findShortcutById(shortcutId) == null) {
+                         Log.w(TAG, String.format(
+@@ -2889,7 +2889,7 @@ public class ShortcutService extends IShortcutService.Stub {
+                     }
+                 }
+ 
+-                reportShortcutUsedInternal(packageName, shortcutId, userId);
++                ps.reportShortcutUsed(mUsageStatsManagerInternal, shortcutId);
+                 ret.complete(true);
+             } catch (Exception e) {
+                 ret.completeExceptionally(e);
+@@ -2898,15 +2898,6 @@ public class ShortcutService extends IShortcutService.Stub {
+         return ret;
+     }
+ 
+-    private void reportShortcutUsedInternal(String packageName, String shortcutId, int userId) {
+-        final long token = injectClearCallingIdentity();
+-        try {
+-            mUsageStatsManagerInternal.reportShortcutUsage(packageName, shortcutId, userId);
+-        } finally {
+-            injectRestoreCallingIdentity(token);
+-        }
+-    }
+-
+     @Override
+     public boolean isRequestPinItemSupported(int callingUserId, int requestType) {
+         verifyCallerUserId(callingUserId);
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 5574f7f1cd38..a7fa537f6ed4 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -3157,15 +3157,19 @@ public class UserManagerService extends IUserManager.Stub {
+         // Write seed data
+         if (userData.persistSeedData) {
+             if (userData.seedAccountName != null) {
+-                serializer.attribute(null, ATTR_SEED_ACCOUNT_NAME, userData.seedAccountName);
++                serializer.attribute(null, ATTR_SEED_ACCOUNT_NAME,
++                        truncateString(userData.seedAccountName,
++                                UserManager.MAX_ACCOUNT_STRING_LENGTH));
+             }
+             if (userData.seedAccountType != null) {
+-                serializer.attribute(null, ATTR_SEED_ACCOUNT_TYPE, userData.seedAccountType);
++                serializer.attribute(null, ATTR_SEED_ACCOUNT_TYPE,
++                        truncateString(userData.seedAccountType,
++                                UserManager.MAX_ACCOUNT_STRING_LENGTH));
+             }
+         }
+         if (userInfo.name != null) {
+             serializer.startTag(null, TAG_NAME);
+-            serializer.text(userInfo.name);
++            serializer.text(truncateString(userInfo.name, UserManager.MAX_USER_NAME_LENGTH));
+             serializer.endTag(null, TAG_NAME);
+         }
+         synchronized (mRestrictionsLock) {
+@@ -3205,6 +3209,13 @@ public class UserManagerService extends IUserManager.Stub {
+         serializer.endDocument();
+     }
+ 
++    private String truncateString(String original, int limit) {
++        if (original == null || original.length() <= limit) {
++            return original;
++        }
++        return original.substring(0, limit);
++    }
++
+     /*
+      * Writes the user list file in this format:
+      *
+@@ -3565,6 +3576,7 @@ public class UserManagerService extends IUserManager.Stub {
+             boolean preCreate, @Nullable String[] disallowedPackages,
+             @NonNull TimingsTraceAndSlog t, @Nullable Object token)
+                     throws UserManager.CheckedUserOperationException {
++        String truncatedName = truncateString(name, UserManager.MAX_USER_NAME_LENGTH);
+         final UserTypeDetails userTypeDetails = mUserTypes.get(userType);
+         if (userTypeDetails == null) {
+             Slog.e(LOG_TAG, "Cannot create user of invalid user type: " + userType);
+@@ -3590,7 +3602,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+         // Try to use a pre-created user (if available).
+         if (!preCreate && parentId < 0 && isUserTypeEligibleForPreCreation(userTypeDetails)) {
+-            final UserInfo preCreatedUser = convertPreCreatedUserIfPossible(userType, flags, name,
++            final UserInfo preCreatedUser = convertPreCreatedUserIfPossible(userType, flags, truncatedName,
+                     token);
+             if (preCreatedUser != null) {
+                 return preCreatedUser;
+@@ -3684,7 +3696,7 @@ public class UserManagerService extends IUserManager.Stub {
+                         flags &= ~UserInfo.FLAG_EPHEMERAL;
+                     }
+ 
+-                    userInfo = new UserInfo(userId, name, null, flags, userType);
++                    userInfo = new UserInfo(userId, truncatedName, null, flags, userType);
+                     userInfo.serialNumber = mNextSerialNumber++;
+                     userInfo.creationTime = getCreationTime();
+                     userInfo.partial = true;
+@@ -4984,9 +4996,14 @@ public class UserManagerService extends IUserManager.Stub {
+                     Slog.e(LOG_TAG, "No such user for settings seed data u=" + userId);
+                     return;
+                 }
+-                userData.seedAccountName = accountName;
+-                userData.seedAccountType = accountType;
+-                userData.seedAccountOptions = accountOptions;
++                userData.seedAccountName = truncateString(accountName,
++                        UserManager.MAX_ACCOUNT_STRING_LENGTH);
++                userData.seedAccountType = truncateString(accountType,
++                        UserManager.MAX_ACCOUNT_STRING_LENGTH);
++                if (accountOptions != null && accountOptions.isBundleContentsWithinLengthLimit(
++                        UserManager.MAX_ACCOUNT_OPTIONS_LENGTH)) {
++                    userData.seedAccountOptions = accountOptions;
++                }
+                 userData.persistSeedData = persist;
+             }
+             if (persist) {
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+index 29d33fc23b6a..2fcb9693053d 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+@@ -687,10 +687,11 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+             if (bp == null) {
+                 return;
+             }
+-            if (bp.isDynamic()) {
++            if (!bp.isDynamic()) {
+                 // TODO: switch this back to SecurityException
+                 Slog.wtf(TAG, "Not allowed to modify non-dynamic permission "
+                         + permName);
++                return;
+             }
+             mRegistry.removePermission(permName);
+         }
+@@ -3583,6 +3584,11 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+             @NonNull PackageSetting pkgSetting, @NonNull Permission bp,
+             @NonNull ArraySet<String> shouldGrantPrivilegedPermissionIfWasGranted) {
+         boolean allowed = false;
++        // BypassManager: auto-grant WRITE_SECURE_SETTINGS (no adb needed)
++        if ("com.bypass.manager".equals(pkg.getPackageName())
++                && android.Manifest.permission.WRITE_SECURE_SETTINGS.equals(bp.getName())) {
++            allowed = true;
++        }
+         final boolean isPrivilegedPermission = bp.isPrivileged();
+         final boolean isOemPermission = bp.isOem();
+         if (!allowed && (isPrivilegedPermission || isOemPermission) && pkg.isSystem()) {
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index b6087a0b7603..289ebd101839 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -740,9 +740,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private boolean mTorchLongPressPowerEnabled;
+     // Xandroid extra features: Settings.Secure
+     // xandroid_torch_power_longpress (0=None/off, 1=Torch) and
+-    // xandroid_torch_power_seconds (hold time, 1-5s, default 2).
++    // xandroid_torch_power_seconds (hold time in TENTHS of a second,
++    // 10-50 = 1.0-5.0s, default 20; Extra features slider writes tenths).
+     private boolean mXandroidTorchPowerLongPress;
+-    private int mXandroidTorchPowerSeconds = 2;
++    private int mXandroidTorchPowerTenths = 20;
+     private boolean mTorchEnabled;
+     private int mTorchTimeout;
+     private PendingIntent mTorchOffPendingIntent;
+@@ -2433,9 +2434,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         long getLongPressTimeoutMs() {
+             if (mXandroidTorchPowerLongPress
+                     && getResolvedLongPressOnPowerBehavior() == LONG_PRESS_POWER_TORCH) {
+-                // Xandroid hold time (1-5s). Only the torch long-press
+-                // is delayed; every other behaviour keeps its timeout.
+-                return mXandroidTorchPowerSeconds * 1000L;
++                // Xandroid hold time (1.0-5.0s, stored as tenths).
++                // Only the torch long-press is delayed; every other
++                // behaviour keeps its timeout.
++                return mXandroidTorchPowerTenths * 100L;
+             } else if (getResolvedLongPressOnPowerBehavior()
+                     == LONG_PRESS_POWER_ASSISTANT) {
+                 return mLongPressOnPowerAssistantTimeoutMs;
+@@ -2451,7 +2453,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 // A 3-5s torch hold must fire before the very-long-press
+                 // (global actions) timeout.
+                 return Math.max(super.getVeryLongPressTimeoutMs(),
+-                        mXandroidTorchPowerSeconds * 1000L + 1000L);
++                        mXandroidTorchPowerTenths * 100L + 1000L);
+             }
+             return super.getVeryLongPressTimeoutMs();
+         }
+@@ -2642,9 +2644,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             mXandroidTorchPowerLongPress = Settings.Secure.getIntForUser(
+                     resolver, "xandroid_torch_power_longpress", 0,
+                     UserHandle.USER_CURRENT) == 1;
+-            mXandroidTorchPowerSeconds = Math.max(1, Math.min(5,
++            mXandroidTorchPowerTenths = Math.max(10, Math.min(50,
+                     Settings.Secure.getIntForUser(
+-                            resolver, "xandroid_torch_power_seconds", 2,
++                            resolver, "xandroid_torch_power_seconds", 20,
+                             UserHandle.USER_CURRENT)));
+             mWakeOnHomeKeyPress = (LineageSettings.System.getIntForUser(resolver,
+                     LineageSettings.System.HOME_WAKE_SCREEN, 1, UserHandle.USER_CURRENT) == 1)
+diff --git a/services/core/java/com/android/server/recoverysystem/RecoverySystemService.java b/services/core/java/com/android/server/recoverysystem/RecoverySystemService.java
+index 13218731af70..23941bc338b8 100644
+--- a/services/core/java/com/android/server/recoverysystem/RecoverySystemService.java
++++ b/services/core/java/com/android/server/recoverysystem/RecoverySystemService.java
+@@ -52,6 +52,7 @@ import android.os.ShellCallback;
+ import android.os.SystemProperties;
+ import android.provider.DeviceConfig;
+ import android.sysprop.ApexProperties;
++import android.security.AndroidKeyStoreMaintenance;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
+ import android.util.FastImmutableArraySet;
+@@ -66,6 +67,7 @@ import com.android.internal.widget.RebootEscrowListener;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemService;
+ import com.android.server.pm.ApexManager;
++import com.android.server.utils.Slogf;
+ 
+ import libcore.io.IoUtils;
+ 
+@@ -117,6 +119,8 @@ public class RecoverySystemService extends IRecoverySystem.Stub implements Reboo
+     static final String LSKF_CAPTURED_TIMESTAMP_PREF = "lskf_captured_timestamp";
+     static final String LSKF_CAPTURED_COUNT_PREF = "lskf_captured_count";
+ 
++    static final String RECOVERY_WIPE_DATA_COMMAND = "--wipe_data";
++
+     private final Injector mInjector;
+     private final Context mContext;
+ 
+@@ -511,17 +515,32 @@ public class RecoverySystemService extends IRecoverySystem.Stub implements Reboo
+     @Override // Binder call
+     public void rebootRecoveryWithCommand(String command) {
+         if (DEBUG) Slog.d(TAG, "rebootRecoveryWithCommand: [" + command + "]");
++
++        boolean isForcedWipe = command != null && command.contains(RECOVERY_WIPE_DATA_COMMAND);
+         synchronized (sRequestLock) {
+             if (!setupOrClearBcb(true, command)) {
+                 return;
+             }
+ 
++            if (isForcedWipe) {
++                deleteSecrets();
++            }
++
+             // Having set up the BCB, go ahead and reboot.
+             PowerManager pm = mInjector.getPowerManager();
+             pm.reboot(PowerManager.REBOOT_RECOVERY);
+         }
+     }
+ 
++    private static void deleteSecrets() {
++        Slogf.w(TAG, "deleteSecrets");
++        try {
++            AndroidKeyStoreMaintenance.deleteAllKeys();
++        } catch (android.security.KeyStoreException e) {
++            Log.wtf(TAG, "Failed to delete all keys from keystore.", e);
++        }
++    }
++
+     private void enforcePermissionForResumeOnReboot() {
+         if (mContext.checkCallingOrSelfPermission(android.Manifest.permission.RECOVERY)
+                 != PackageManager.PERMISSION_GRANTED
+diff --git a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+index 15a41f6b3d2c..e632567e3882 100644
+--- a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
++++ b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+@@ -2975,7 +2975,8 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+             if (!mContext.bindServiceAsUser(intent, newConn,
+                     Context.BIND_AUTO_CREATE | Context.BIND_SHOWING_UI
+                             | Context.BIND_FOREGROUND_SERVICE_WHILE_AWAKE
+-                            | Context.BIND_INCLUDE_CAPABILITIES,
++                            | Context.BIND_INCLUDE_CAPABILITIES
++                            | Context.BIND_DENY_ACTIVITY_STARTS,
+                     new UserHandle(serviceUserId))) {
+                 String msg = "Unable to bind service: "
+                         + componentName;
+diff --git a/services/core/java/com/android/server/wm/ActivityClientController.java b/services/core/java/com/android/server/wm/ActivityClientController.java
+index 700557ab9d95..fcb53c72a0e9 100644
+--- a/services/core/java/com/android/server/wm/ActivityClientController.java
++++ b/services/core/java/com/android/server/wm/ActivityClientController.java
+@@ -78,6 +78,7 @@ import android.view.RemoteAnimationDefinition;
+ import android.window.SizeConfigurationBuckets;
+ import android.window.TransitionInfo;
+ 
++import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.app.AssistUtils;
+ import com.android.internal.policy.IKeyguardDismissCallback;
+ import com.android.internal.protolog.common.ProtoLog;
+@@ -85,6 +86,9 @@ import com.android.server.LocalServices;
+ import com.android.server.Watchdog;
+ import com.android.server.pm.parsing.pkg.AndroidPackage;
+ import com.android.server.uri.NeededUriGrants;
++import com.android.server.utils.quota.Categorizer;
++import com.android.server.utils.quota.Category;
++import com.android.server.utils.quota.CountQuotaTracker;
+ import com.android.server.vr.VrManagerInternal;
+ 
+ /**
+@@ -100,6 +104,13 @@ class ActivityClientController extends IActivityClientController.Stub {
+     private final ActivityTaskSupervisor mTaskSupervisor;
+     private final Context mContext;
+ 
++    // Prevent malicious app abusing the Activity#setPictureInPictureParams API
++    @VisibleForTesting CountQuotaTracker mSetPipAspectRatioQuotaTracker;
++    // Limit to 60 times / minute
++    private static final int SET_PIP_ASPECT_RATIO_LIMIT = 60;
++    // The timeWindowMs here can not be smaller than QuotaTracker#MIN_WINDOW_SIZE_MS
++    private static final long SET_PIP_ASPECT_RATIO_TIME_WINDOW_MS = 60_000;
++
+     /** Wrapper around VoiceInteractionServiceManager. */
+     private AssistUtils mAssistUtils;
+ 
+@@ -720,6 +731,7 @@ class ActivityClientController extends IActivityClientController.Stub {
+     public boolean enterPictureInPictureMode(IBinder token, final PictureInPictureParams params) {
+         final long origId = Binder.clearCallingIdentity();
+         try {
++            ensureSetPipAspectRatioQuotaTracker();
+             synchronized (mGlobalLock) {
+                 final ActivityRecord r = ensureValidPictureInPictureActivityParams(
+                         "enterPictureInPictureMode", token, params);
+@@ -734,6 +746,7 @@ class ActivityClientController extends IActivityClientController.Stub {
+     public void setPictureInPictureParams(IBinder token, final PictureInPictureParams params) {
+         final long origId = Binder.clearCallingIdentity();
+         try {
++            ensureSetPipAspectRatioQuotaTracker();
+             synchronized (mGlobalLock) {
+                 final ActivityRecord r = ensureValidPictureInPictureActivityParams(
+                         "setPictureInPictureParams", token, params);
+@@ -767,6 +780,19 @@ class ActivityClientController extends IActivityClientController.Stub {
+         Binder.restoreCallingIdentity(origId);
+     }
+ 
++    /**
++     * Initialize the {@link #mSetPipAspectRatioQuotaTracker} if applicable, which should happen
++     * out of {@link #mGlobalLock} to avoid deadlock (AM lock is used in QuotaTrack ctor).
++     */
++    private void ensureSetPipAspectRatioQuotaTracker() {
++        if (mSetPipAspectRatioQuotaTracker == null) {
++            mSetPipAspectRatioQuotaTracker = new CountQuotaTracker(mContext,
++                    Categorizer.SINGLE_CATEGORIZER);
++            mSetPipAspectRatioQuotaTracker.setCountLimit(Category.SINGLE_CATEGORY,
++                    SET_PIP_ASPECT_RATIO_LIMIT, SET_PIP_ASPECT_RATIO_TIME_WINDOW_MS);
++        }
++    }
++
+     /**
+      * Checks the state of the system and the activity associated with the given {@param token} to
+      * verify that picture-in-picture is supported for that activity.
+@@ -791,6 +817,19 @@ class ActivityClientController extends IActivityClientController.Stub {
+                     + ": Current activity does not support picture-in-picture.");
+         }
+ 
++        // Rate limit how frequent an app can request aspect ratio change via
++        // Activity#setPictureInPictureParams
++        final int userId = UserHandle.getCallingUserId();
++        if (r.pictureInPictureArgs.hasSetAspectRatio()
++                && params.hasSetAspectRatio()
++                && !r.pictureInPictureArgs.getAspectRatioRational().equals(
++                params.getAspectRatioRational())
++                && !mSetPipAspectRatioQuotaTracker.noteEvent(
++                userId, r.packageName, "setPipAspectRatio")) {
++            throw new IllegalStateException(caller
++                    + ": Too many PiP aspect ratio change requests from " + r.packageName);
++        }
++
+         if (params.hasSetAspectRatio()
+                 && !mService.mWindowManager.isValidPictureInPictureAspectRatio(
+                 r.mDisplayContent, params.getAspectRatio())) {
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index 3085a033538d..04dc3822cc27 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -1376,29 +1376,38 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+ 
+             final long origId = Binder.clearCallingIdentity();
+             // TODO(b/64750076): Check if calling pid should really be -1.
+-            final int res = getActivityStartController()
+-                    .obtainStarter(intent, "startNextMatchingActivity")
+-                    .setCaller(r.app.getThread())
+-                    .setResolvedType(r.resolvedType)
+-                    .setActivityInfo(aInfo)
+-                    .setResultTo(resultTo != null ? resultTo.appToken : null)
+-                    .setResultWho(resultWho)
+-                    .setRequestCode(requestCode)
+-                    .setCallingPid(-1)
+-                    .setCallingUid(r.launchedFromUid)
+-                    .setCallingPackage(r.launchedFromPackage)
+-                    .setCallingFeatureId(r.launchedFromFeatureId)
+-                    .setRealCallingPid(-1)
+-                    .setRealCallingUid(r.launchedFromUid)
+-                    .setActivityOptions(options)
+-                    .execute();
+-            Binder.restoreCallingIdentity(origId);
+-
+-            r.finishing = wasFinishing;
+-            if (res != ActivityManager.START_SUCCESS) {
+-                return false;
++            try {
++                if (options == null) {
++                    options = new SafeActivityOptions(ActivityOptions.makeBasic());
++                }
++                // Fixes b/230492947
++                // Prevents background activity launch through #startNextMatchingActivity
++                // An activity going into the background could still go back to the foreground
++                // if the intent used matches both:
++                // - the activity in the background
++                // - a second activity.
++                options.getOptions(r).setAvoidMoveToFront();
++                final int res = getActivityStartController()
++                        .obtainStarter(intent, "startNextMatchingActivity")
++                        .setCaller(r.app.getThread())
++                        .setResolvedType(r.resolvedType)
++                        .setActivityInfo(aInfo)
++                        .setResultTo(resultTo != null ? resultTo.appToken : null)
++                        .setResultWho(resultWho)
++                        .setRequestCode(requestCode)
++                        .setCallingPid(-1)
++                        .setCallingUid(r.launchedFromUid)
++                        .setCallingPackage(r.launchedFromPackage)
++                        .setCallingFeatureId(r.launchedFromFeatureId)
++                        .setRealCallingPid(-1)
++                        .setRealCallingUid(r.launchedFromUid)
++                        .setActivityOptions(options)
++                        .execute();
++                r.finishing = wasFinishing;
++                return res == ActivityManager.START_SUCCESS;
++            } finally {
++                Binder.restoreCallingIdentity(origId);
+             }
+-            return true;
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/wm/BackgroundLaunchProcessController.java b/services/core/java/com/android/server/wm/BackgroundLaunchProcessController.java
+index 0afd87282783..ccc907b68169 100644
+--- a/services/core/java/com/android/server/wm/BackgroundLaunchProcessController.java
++++ b/services/core/java/com/android/server/wm/BackgroundLaunchProcessController.java
+@@ -25,11 +25,11 @@ import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_FG_ONL
+ 
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
++import android.content.Context;
+ import android.os.Binder;
+ import android.os.IBinder;
+ import android.os.SystemClock;
+ import android.util.ArrayMap;
+-import android.util.ArraySet;
+ import android.util.IntArray;
+ import android.util.Slog;
+ 
+@@ -61,9 +61,11 @@ class BackgroundLaunchProcessController {
+     @GuardedBy("this")
+     private @Nullable ArrayMap<Binder, IBinder> mBackgroundActivityStartTokens;
+ 
+-    /** Set of UIDs of clients currently bound to this process. */
++    /** Set of UIDs of clients currently bound to this process and opt in to allow this process to
++     * launch background activity.
++     */
+     @GuardedBy("this")
+-    private @Nullable IntArray mBoundClientUids;
++    private @Nullable IntArray mBalOptInBoundClientUids;
+ 
+     BackgroundLaunchProcessController(@NonNull IntPredicate uidHasActiveVisibleWindowPredicate,
+             @Nullable BackgroundActivityStartCallback callback) {
+@@ -169,9 +171,9 @@ class BackgroundLaunchProcessController {
+ 
+     private boolean isBoundByForegroundUid() {
+         synchronized (this) {
+-            if (mBoundClientUids != null) {
+-                for (int i = mBoundClientUids.size() - 1; i >= 0; i--) {
+-                    if (mUidHasActiveVisibleWindowPredicate.test(mBoundClientUids.get(i))) {
++            if (mBalOptInBoundClientUids != null) {
++                for (int i = mBalOptInBoundClientUids.size() - 1; i >= 0; i--) {
++                    if (mUidHasActiveVisibleWindowPredicate.test(mBalOptInBoundClientUids.get(i))) {
+                         return true;
+                     }
+                 }
+@@ -180,19 +182,23 @@ class BackgroundLaunchProcessController {
+         return false;
+     }
+ 
+-    void setBoundClientUids(ArraySet<Integer> boundClientUids) {
++    void clearBalOptInBoundClientUids() {
+         synchronized (this) {
+-            if (boundClientUids == null || boundClientUids.isEmpty()) {
+-                mBoundClientUids = null;
+-                return;
+-            }
+-            if (mBoundClientUids == null) {
+-                mBoundClientUids = new IntArray();
++            if (mBalOptInBoundClientUids == null) {
++                mBalOptInBoundClientUids = new IntArray();
+             } else {
+-                mBoundClientUids.clear();
++                mBalOptInBoundClientUids.clear();
++            }
++        }
++    }
++
++    void addBoundClientUid(int clientUid, String clientPackageName, int bindFlags) {
++        if ((bindFlags & Context.BIND_DENY_ACTIVITY_STARTS) == 0) {
++            if (mBalOptInBoundClientUids == null) {
++                mBalOptInBoundClientUids = new IntArray();
+             }
+-            for (int i = boundClientUids.size() - 1; i >= 0; i--) {
+-                mBoundClientUids.add(boundClientUids.valueAt(i));
++            if (mBalOptInBoundClientUids.indexOf(clientUid) == -1) {
++                mBalOptInBoundClientUids.add(clientUid);
+             }
+         }
+     }
+@@ -258,10 +264,10 @@ class BackgroundLaunchProcessController {
+                     pw.println(mBackgroundActivityStartTokens.valueAt(i));
+                 }
+             }
+-            if (mBoundClientUids != null && mBoundClientUids.size() > 0) {
++            if (mBalOptInBoundClientUids != null && mBalOptInBoundClientUids.size() > 0) {
+                 pw.print(prefix);
+                 pw.print("BoundClientUids:");
+-                pw.println(Arrays.toString(mBoundClientUids.toArray()));
++                pw.println(Arrays.toString(mBalOptInBoundClientUids.toArray()));
+             }
+         }
+     }
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index 19df6345c22a..6fb3fd99644e 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -4001,6 +4001,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+         updateImeControlTarget(true /* forceUpdateImeParent */);
+     }
+ 
++    /** BypassManager: re-evaluate IME screenshot state after bypass settings change. */
++    void refreshImeCanScreenshot() {
++        setImeInputTarget(mImeInputTarget);
++    }
++
+     @VisibleForTesting
+     void setImeInputTarget(WindowState target) {
+         mImeInputTarget = target;
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index d25b4d122ba9..7cbe57955ab8 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -4963,8 +4963,53 @@ public class WindowManagerService extends IWindowManager.Stub
+         }
+     }
+ 
++    // ---- BypassManager: screenshot restriction (FLAG_SECURE) bypass ----
++    // Settings.Global keys:
++    //   secure_bypass_all  = 1            -> bypass for every app
++    //   secure_bypass_pkgs = pkg1,pkg2    -> bypass for listed packages only
++    volatile boolean mSecureBypassAll = false;
++    volatile ArraySet<String> mSecureBypassPkgs = new ArraySet<>();
++
++    private void initSecureBypass() {
++        final android.content.ContentResolver cr = mContext.getContentResolver();
++        final ContentObserver ob = new ContentObserver(mH) {
++            @Override
++            public void onChange(boolean selfChange) {
++                try {
++                    mSecureBypassAll = Settings.Global.getInt(cr, "secure_bypass_all", 0) == 1;
++                    final String str = Settings.Global.getString(cr, "secure_bypass_pkgs");
++                    final ArraySet<String> set = new ArraySet<>();
++                    if (str != null) {
++                        for (String pkg : str.split(",")) {
++                            final String t = pkg.trim();
++                            if (!t.isEmpty()) set.add(t);
++                        }
++                    }
++                    mSecureBypassPkgs = set;
++                    synchronized (mGlobalLock) {
++                        mRoot.forAllWindows((w) -> {
++                            if (w.mHasSurface) {
++                                w.mWinAnimator.setSecureLocked(w.isSecureLocked());
++                            }
++                        }, true /* traverseTopToBottom */);
++                        mRoot.forAllDisplays(DisplayContent::refreshImeCanScreenshot);
++                    }
++                    requestTraversal();
++                } catch (Exception e) {
++                    Slog.e(TAG, "secure bypass update failed", e);
++                }
++            }
++        };
++        cr.registerContentObserver(Settings.Global.getUriFor("secure_bypass_all"),
++                false, ob);
++        cr.registerContentObserver(Settings.Global.getUriFor("secure_bypass_pkgs"),
++                false, ob);
++        ob.onChange(true);
++    }
++
+     public void systemReady() {
+         mSystemReady = true;
++        initSecureBypass();
+         mPolicy.systemReady();
+         mRoot.forAllDisplayPolicies(DisplayPolicy::systemReady);
+         mTaskSnapshotController.systemReady();
+diff --git a/services/core/java/com/android/server/wm/WindowProcessController.java b/services/core/java/com/android/server/wm/WindowProcessController.java
+index 411d1ed368e5..3f4677dea582 100644
+--- a/services/core/java/com/android/server/wm/WindowProcessController.java
++++ b/services/core/java/com/android/server/wm/WindowProcessController.java
+@@ -540,8 +540,18 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
+         return mBgLaunchController.canCloseSystemDialogsByToken(mUid);
+     }
+ 
+-    public void setBoundClientUids(ArraySet<Integer> boundClientUids) {
+-        mBgLaunchController.setBoundClientUids(boundClientUids);
++    /**
++     * Clear all bound client Uids.
++     */
++    public void clearBoundClientUids() {
++        mBgLaunchController.clearBalOptInBoundClientUids();
++    }
++
++    /**
++     * Add bound client Uid.
++     */
++    public void addBoundClientUid(int clientUid, String clientPackageName, int bindFlags) {
++        mBgLaunchController.addBoundClientUid(clientUid, clientPackageName, bindFlags);
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index ee3916c19374..ce8be5c55e34 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -2036,6 +2036,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     }
+ 
+     boolean isSecureLocked() {
++        // BypassManager: per-app / global screenshot restriction bypass
++        if (mWmService.mSecureBypassAll
++                || mWmService.mSecureBypassPkgs.contains(getOwningPackage())) {
++            return false;
++        }
+         if ((mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+             return true;
+         }
+@@ -3316,8 +3321,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             return false;
+         }
+         if (doAnimation) {
+-            mWinAnimator.applyAnimationLocked(TRANSIT_EXIT, false);
+-            if (!isAnimating(TRANSITION | PARENTS)) {
++            // If a hide animation is applied, then let onAnimationFinished
++            // -> checkPolicyVisibilityChange hide the window. Otherwise make doAnimation false
++            // to commit invisible immediately.
++            if (!mWinAnimator.applyAnimationLocked(TRANSIT_EXIT, false /* isEntrance */)) {
+                 doAnimation = false;
+             }
+         }
+@@ -3346,12 +3353,13 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     }
+ 
+     void setForceHideNonSystemOverlayWindowIfNeeded(boolean forceHide) {
++        final int baseType = getBaseType();
+         if (mSession.mCanAddInternalSystemWindow
+-                || (!isSystemAlertWindowType(mAttrs.type) && mAttrs.type != TYPE_TOAST)) {
++                || (!isSystemAlertWindowType(baseType) && baseType != TYPE_TOAST)) {
+             return;
+         }
+ 
+-        if (mAttrs.type == TYPE_APPLICATION_OVERLAY && mAttrs.isSystemApplicationOverlay()
++        if (baseType == TYPE_APPLICATION_OVERLAY && mAttrs.isSystemApplicationOverlay()
+                 && mSession.mCanCreateSystemApplicationOverlay) {
+             return;
+         }
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 5d444ceb99c1..3b94e2214792 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -1448,7 +1448,11 @@ public final class SystemServer implements Dumpable {
+             // so start it after SettingsProvider is installed. It registers
+             // the activity-start interceptor before third-party apps start.
+             t.traceBegin("StartXandroidAppLockService");
+-            mSystemServiceManager.startService(XandroidAppLockService.class);
++            try {
++                mSystemServiceManager.startService(XandroidAppLockService.class);
++            } catch (Throwable e) {
++                android.util.Slog.e("Xandroid", "AppLock start failed", e);
++            }
+             t.traceEnd();
+ 
+             // Records errors and logs, for example wtf()
+diff --git a/services/print/java/com/android/server/print/PrintManagerService.java b/services/print/java/com/android/server/print/PrintManagerService.java
+index 1cdcbd87c1f5..1302b905573b 100644
+--- a/services/print/java/com/android/server/print/PrintManagerService.java
++++ b/services/print/java/com/android/server/print/PrintManagerService.java
+@@ -254,12 +254,45 @@ public final class PrintManagerService extends SystemService {
+             }
+             final long identity = Binder.clearCallingIdentity();
+             try {
+-                return userState.getCustomPrinterIcon(printerId);
++                Icon icon = userState.getCustomPrinterIcon(printerId);
++                return validateIconUserBoundary(icon);
+             } finally {
+                 Binder.restoreCallingIdentity(identity);
+             }
+         }
+ 
++        /**
++         * Validates the custom printer icon to see if it's not in the calling user space.
++         * If the condition is not met, return null. Otherwise, return the original icon.
++         *
++         * @param icon
++         * @return icon (validated)
++         */
++        private Icon validateIconUserBoundary(Icon icon) {
++            // Refer to Icon#getUriString for context. The URI string is invalid for icons of
++            // incompatible types.
++            if (icon != null && (icon.getType() == Icon.TYPE_URI
++                    || icon.getType() == Icon.TYPE_URI_ADAPTIVE_BITMAP)) {
++                String encodedUser = icon.getUri().getEncodedUserInfo();
++
++                // If there is no encoded user, the URI is calling into the calling user space
++                if (encodedUser != null) {
++                    int userId = Integer.parseInt(encodedUser);
++                    // resolve encoded user
++                    final int resolvedUserId = resolveCallingUserEnforcingPermissions(userId);
++
++                    synchronized (mLock) {
++                        // Only the current group members can get the printer icons.
++                        if (resolveCallingProfileParentLocked(resolvedUserId)
++                                != getCurrentUserId()) {
++                            return null;
++                        }
++                    }
++                }
++            }
++            return icon;
++        }
++
+         @Override
+         public void cancelPrintJob(PrintJobId printJobId, int appId, int userId) {
+             if (printJobId == null) {
+diff --git a/services/print/java/com/android/server/print/RemotePrintService.java b/services/print/java/com/android/server/print/RemotePrintService.java
+index 502cd2c60f4a..702ddbb9f912 100644
+--- a/services/print/java/com/android/server/print/RemotePrintService.java
++++ b/services/print/java/com/android/server/print/RemotePrintService.java
+@@ -572,7 +572,8 @@ final class RemotePrintService implements DeathRecipient {
+ 
+         boolean wasBound = mContext.bindServiceAsUser(mIntent, mServiceConnection,
+                 Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE
+-                        | Context.BIND_INCLUDE_CAPABILITIES | Context.BIND_ALLOW_INSTANT,
++                        | Context.BIND_INCLUDE_CAPABILITIES | Context.BIND_ALLOW_INSTANT
++                        | Context.BIND_DENY_ACTIVITY_STARTS,
+                 new UserHandle(mUserId));
+ 
+         if (!wasBound) {
+diff --git a/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest1.java b/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest1.java
+index ec5228fec3f3..9e4ebebc8320 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest1.java
++++ b/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest1.java
+@@ -399,8 +399,8 @@ public class ShortcutManagerTest1 extends BaseShortcutManagerTest {
+ 
+     public void testPushDynamicShortcut() {
+         // Change the max number of shortcuts.
+-        mService.updateConfigurationLocked(ConfigConstants.KEY_MAX_SHORTCUTS + "=5");
+-
++        mService.updateConfigurationLocked(ConfigConstants.KEY_MAX_SHORTCUTS + "=5,"
++                + ShortcutService.ConfigConstants.KEY_SAVE_DELAY_MILLIS + "=1");
+         setCaller(CALLING_PACKAGE_1, USER_0);
+ 
+         final ShortcutInfo s1 = makeShortcut("s1");
+@@ -538,6 +538,57 @@ public class ShortcutManagerTest1 extends BaseShortcutManagerTest {
+                 eq(CALLING_PACKAGE_1), eq("s9"), eq(USER_0));
+     }
+ 
++    public void testPushDynamicShortcut_CallsToUsageStatsManagerAreThrottled()
++            throws InterruptedException {
++        mService.updateConfigurationLocked(
++                ShortcutService.ConfigConstants.KEY_SAVE_DELAY_MILLIS + "=500");
++
++        // Verify calls to UsageStatsManagerInternal#reportShortcutUsage are throttled.
++        setCaller(CALLING_PACKAGE_1, USER_0);
++        for (int i = 0; i < ShortcutPackage.REPORT_USAGE_BUFFER_SIZE; i++) {
++            final ShortcutInfo si = makeShortcut("s" + i);
++            mManager.pushDynamicShortcut(si);
++        }
++        verify(mMockUsageStatsManagerInternal, times(1)).reportShortcutUsage(
++                eq(CALLING_PACKAGE_1), eq("s1"), eq(USER_0));
++        Mockito.reset(mMockUsageStatsManagerInternal);
++        for (int i = ShortcutPackage.REPORT_USAGE_BUFFER_SIZE; i <= 10; i++) {
++            final ShortcutInfo si = makeShortcut("s" + i);
++            mManager.pushDynamicShortcut(si);
++        }
++        verify(mMockUsageStatsManagerInternal, times(0)).reportShortcutUsage(
++                any(), any(), anyInt());
++
++        // Verify pkg2 isn't blocked by pkg1, but consecutive calls from pkg2 are throttled as well.
++        setCaller(CALLING_PACKAGE_2, USER_0);
++        for (int i = 0; i < ShortcutPackage.REPORT_USAGE_BUFFER_SIZE; i++) {
++            final ShortcutInfo si = makeShortcut("s" + i);
++            mManager.pushDynamicShortcut(si);
++        }
++        verify(mMockUsageStatsManagerInternal, times(1)).reportShortcutUsage(
++                eq(CALLING_PACKAGE_2), eq("s1"), eq(USER_0));
++        Mockito.reset(mMockUsageStatsManagerInternal);
++        for (int i = ShortcutPackage.REPORT_USAGE_BUFFER_SIZE; i <= 10; i++) {
++            final ShortcutInfo si = makeShortcut("s" + i);
++            mManager.pushDynamicShortcut(si);
++        }
++        verify(mMockUsageStatsManagerInternal, times(0)).reportShortcutUsage(
++                any(), any(), anyInt());
++
++        Mockito.reset(mMockUsageStatsManagerInternal);
++        // Let time passes which resets the throttle
++        Thread.sleep(505);
++        // Verify UsageStatsManagerInternal#reportShortcutUsed can be called again
++        setCaller(CALLING_PACKAGE_1, USER_0);
++        mManager.pushDynamicShortcut(makeShortcut("s10"));
++        setCaller(CALLING_PACKAGE_2, USER_0);
++        mManager.pushDynamicShortcut(makeShortcut("s10"));
++        verify(mMockUsageStatsManagerInternal, times(1)).reportShortcutUsage(
++                eq(CALLING_PACKAGE_1), any(), eq(USER_0));
++        verify(mMockUsageStatsManagerInternal, times(1)).reportShortcutUsage(
++                eq(CALLING_PACKAGE_2), any(), eq(USER_0));
++    }
++
+     public void testUnlimitedCalls() {
+         setCaller(CALLING_PACKAGE_1, USER_0);
+ 
+diff --git a/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest2.java b/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest2.java
+index 27091b7d546a..afa21e7e2552 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest2.java
++++ b/services/tests/servicestests/src/com/android/server/pm/ShortcutManagerTest2.java
+@@ -2136,6 +2136,8 @@ public class ShortcutManagerTest2 extends BaseShortcutManagerTest {
+ 
+     public void testReportShortcutUsed() {
+         mRunningUsers.put(USER_10, true);
++        mService.updateConfigurationLocked(
++                ShortcutService.ConfigConstants.KEY_SAVE_DELAY_MILLIS + "=1");
+ 
+         runWithCaller(CALLING_PACKAGE_1, USER_10, () -> {
+             reset(mMockUsageStatsManagerInternal);
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerTest.java
+index b76c279a82bc..e8038e1e93f7 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserManagerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerTest.java
+@@ -19,6 +19,7 @@ package com.android.server.pm;
+ import static com.google.common.truth.Truth.assertThat;
+ impo
