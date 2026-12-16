@@ -1,0 +1,1935 @@
+diff --git a/apex/jobscheduler/service/java/com/android/server/job/JobServiceContext.java b/apex/jobscheduler/service/java/com/android/server/job/JobServiceContext.java
+index 90baa8e54220..8a7c365be130 100644
+--- a/apex/jobscheduler/service/java/com/android/server/job/JobServiceContext.java
++++ b/apex/jobscheduler/service/java/com/android/server/job/JobServiceContext.java
+@@ -291,11 +291,13 @@ public final class JobServiceContext implements ServiceConnection {
+                     bindFlags = Context.BIND_AUTO_CREATE | Context.BIND_NOT_FOREGROUND
+                             | Context.BIND_ALMOST_PERCEPTIBLE
+                             | Context.BIND_BYPASS_POWER_NETWORK_RESTRICTIONS
+-                            | Context.BIND_NOT_APP_COMPONENT_USAGE;
++                            | Context.BIND_NOT_APP_COMPONENT_USAGE
++                            | Context.BIND_DENY_ACTIVITY_STARTS;
+                 } else {
+                     bindFlags = Context.BIND_AUTO_CREATE | Context.BIND_NOT_FOREGROUND
+                             | Context.BIND_NOT_PERCEPTIBLE
+-                            | Context.BIND_NOT_APP_COMPONENT_USAGE;
++                            | Context.BIND_NOT_APP_COMPONENT_USAGE
++                            | Context.BIND_DENY_ACTIVITY_STARTS;
+                 }
+                 binding = mContext.bindServiceAsUser(intent, this, bindFlags,
+                         UserHandle.of(job.getUserId()));
+diff --git a/core/java/android/app/Notification.java b/core/java/android/app/Notification.java
+index 74f5a92828d8..797da9b88e8e 100644
+--- a/core/java/android/app/Notification.java
++++ b/core/java/android/app/Notification.java
+@@ -2519,8 +2519,11 @@ public class Notification implements Parcelable
+         if (mAllowlistToken == null) {
+             mAllowlistToken = processAllowlistToken;
+         }
+-        // Propagate this token to all pending intents that are unmarshalled from the parcel.
+-        parcel.setClassCookie(PendingIntent.class, mAllowlistToken);
++        // Propagate this token to all pending intents that are unmarshalled from the parcel,
++        // or keep the one we're already propagating, if that's the case.
++        if (!parcel.hasClassCookie(PendingIntent.class)) {
++            parcel.setClassCookie(PendingIntent.class, mAllowlistToken);
++        }
+ 
+         when = parcel.readLong();
+         creationTime = parcel.readLong();
+@@ -2807,7 +2810,7 @@ public class Notification implements Parcelable
+             ArrayList<Person> people = extras.getParcelableArrayList(EXTRA_PEOPLE_LIST);
+             if (people != null && !people.isEmpty()) {
+                 for (Person p : people) {
+-                    visitor.accept(p.getIconUri());
++                    p.visitUris(visitor);
+                 }
+             }
+ 
+@@ -2826,19 +2829,14 @@ public class Notification implements Parcelable
+             // Notification Listeners might use directly (without the isStyle check).
+             final Person person = extras.getParcelable(EXTRA_MESSAGING_PERSON);
+             if (person != null) {
+-                visitor.accept(person.getIconUri());
++                person.visitUris(visitor);
+             }
+ 
+             final Parcelable[] messages = extras.getParcelableArray(EXTRA_MESSAGES);
+             if (!ArrayUtils.isEmpty(messages)) {
+                 for (MessagingStyle.Message message : MessagingStyle.Message
+                         .getMessagesFromBundleArray(messages)) {
+-                    visitor.accept(message.getDataUri());
+-
+-                    Person senderPerson = message.getSenderPerson();
+-                    if (senderPerson != null) {
+-                        visitor.accept(senderPerson.getIconUri());
+-                    }
++                    message.visitUris(visitor);
+                 }
+             }
+ 
+@@ -2846,12 +2844,7 @@ public class Notification implements Parcelable
+             if (!ArrayUtils.isEmpty(historic)) {
+                 for (MessagingStyle.Message message : MessagingStyle.Message
+                         .getMessagesFromBundleArray(historic)) {
+-                    visitor.accept(message.getDataUri());
+-
+-                    Person senderPerson = message.getSenderPerson();
+-                    if (senderPerson != null) {
+-                        visitor.accept(senderPerson.getIconUri());
+-                    }
++                    message.visitUris(visitor);
+                 }
+             }
+ 
+@@ -2860,7 +2853,7 @@ public class Notification implements Parcelable
+             // Extras for CallStyle (same reason for visiting without checking isStyle).
+             Person callPerson = extras.getParcelable(EXTRA_CALL_PERSON);
+             if (callPerson != null) {
+-                visitor.accept(callPerson.getIconUri());
++                callPerson.visitUris(visitor);
+             }
+             visitIconUri(visitor, extras.getParcelable(EXTRA_VERIFICATION_ICON));
+         }
+@@ -2987,9 +2980,24 @@ public class Notification implements Parcelable
+             });
+         }
+         try {
+-            // IMPORTANT: Add marshaling code in writeToParcelImpl as we
+-            // want to intercept all pending events written to the parcel.
+-            writeToParcelImpl(parcel, flags);
++            boolean mustClearCookie = false;
++            if (!parcel.hasClassCookie(Notification.class)) {
++                // This is the "root" notification, and not an "inner" notification (including
++                // publicVersion or anything else that might be embedded in extras). So we want
++                // to use its token for every inner notification (might be null).
++                parcel.setClassCookie(Notification.class, mAllowlistToken);
++                mustClearCookie = true;
++            }
++            try {
++                // IMPORTANT: Add marshaling code in writeToParcelImpl as we
++                // want to intercept all pending events written to the parcel.
++                writeToParcelImpl(parcel, flags);
++            } finally {
++                if (mustClearCookie) {
++                    parcel.removeClassCookie(Notification.class, mAllowlistToken);
++                }
++            }
++
+             synchronized (this) {
+                 // Must be written last!
+                 parcel.writeArraySet(allPendingIntents);
+@@ -3004,7 +3012,10 @@ public class Notification implements Parcelable
+     private void writeToParcelImpl(Parcel parcel, int flags) {
+         parcel.writeInt(1);
+ 
+-        parcel.writeStrongBinder(mAllowlistToken);
++        // Always use the same token as the root notification (might be null).
++        IBinder rootNotificationToken = (IBinder) parcel.getClassCookie(Notification.class);
++        parcel.writeStrongBinder(rootNotificationToken);
++
+         parcel.writeLong(when);
+         parcel.writeLong(creationTime);
+         if (mSmallIcon == null && icon != 0) {
+@@ -3360,18 +3371,23 @@ public class Notification implements Parcelable
+      * Sets the token used for background operations for the pending intents associated with this
+      * notification.
+      *
+-     * This token is automatically set during deserialization for you, you usually won't need to
+-     * call this unless you want to change the existing token, if any.
++     * Note: Should <em>only</em> be invoked by NotificationManagerService, since this is normally
++     * populated by unparceling (and also used there). Any other usage is suspect.
+      *
+      * @hide
+      */
+-    public void clearAllowlistToken() {
+-        mAllowlistToken = null;
++    public void overrideAllowlistToken(IBinder token) {
++        mAllowlistToken = token;
+         if (publicVersion != null) {
+-            publicVersion.clearAllowlistToken();
++            publicVersion.overrideAllowlistToken(token);
+         }
+     }
+ 
++    /** @hide */
++    public IBinder getAllowlistToken() {
++        return mAllowlistToken;
++    }
++
+     /**
+      * @hide
+      */
+@@ -8626,6 +8642,18 @@ public class Notification implements Parcelable
+                 return bundles;
+             }
+ 
++            /**
++             * See {@link Notification#visitUris(Consumer)}.
++             *
++             * @hide
++             */
++            public void visitUris(@NonNull Consumer<Uri> visitor) {
++                visitor.accept(getDataUri());
++                if (mSender != null) {
++                    mSender.visitUris(visitor);
++                }
++            }
++
+             /**
+              * Returns a list of messages read from the given bundle list, e.g.
+              * {@link #EXTRA_MESSAGES} or {@link #EXTRA_HISTORIC_MESSAGES}.
+diff --git a/core/java/android/app/Person.java b/core/java/android/app/Person.java
+index 97a794d4e4ea..c7432c571e43 100644
+--- a/core/java/android/app/Person.java
++++ b/core/java/android/app/Person.java
+@@ -24,6 +24,7 @@ import android.os.Parcel;
+ import android.os.Parcelable;
+ 
+ import java.util.Objects;
++import java.util.function.Consumer;
+ 
+ /**
+  * Provides an immutable reference to an entity that appears repeatedly on different surfaces of the
+@@ -177,6 +178,22 @@ public final class Person implements Parcelable {
+         dest.writeBoolean(mIsBot);
+     }
+ 
++    /**
++     * Note all {@link Uri} that are referenced internally, with the expectation that Uri permission
++     * grants will need to be issued to ensure the recipient of this object is able to render its
++     * contents.
++     * See b/281044385 for more context and examples about what happens when this isn't done
++     * correctly.
++     *
++     * @hide
++     */
++    public void visitUris(@NonNull Consumer<Uri> visitor) {
++        visitor.accept(getIconUri());
++        if (mUri != null && !mUri.isEmpty()) {
++            visitor.accept(Uri.parse(mUri));
++        }
++    }
++
+     /** Builder for the immutable {@link Person} class. */
+     public static class Builder {
+         @Nullable private CharSequence mName;
+diff --git a/core/java/android/companion/AssociationRequest.java b/core/java/android/companion/AssociationRequest.java
+index bb8fa9eb4007..6b836adb248c 100644
+--- a/core/java/android/companion/AssociationRequest.java
++++ b/core/java/android/companion/AssociationRequest.java
+@@ -148,7 +148,7 @@ public final class AssociationRequest implements Parcelable {
+ 
+     /** @hide */
+     public void setSkipPrompt(boolean value) {
+-        mSkipPrompt = true;
++        mSkipPrompt = value;
+     }
+ 
+     /** @hide */
+diff --git a/core/java/android/content/AttributionSource.java b/core/java/android/content/AttributionSource.java
+index 2f61fee88e9f..ec56f9a7cf0c 100644
+--- a/core/java/android/content/AttributionSource.java
++++ b/core/java/android/content/AttributionSource.java
+@@ -30,6 +30,7 @@ import android.os.Parcelable;
+ import android.os.Process;
+ import android.permission.PermissionManager;
+ import android.util.ArraySet;
++import android.util.Log;
+ 
+ import com.android.internal.annotations.Immutable;
+ 
+@@ -86,6 +87,8 @@ import java.util.Set;
+  */
+ @Immutable
+ public final class AttributionSource implements Parcelable {
++    private static final String TAG = "AttributionSource";
++
+     private static final String DESCRIPTOR = "android.content.AttributionSource";
+ 
+     private static final Binder sDefaultToken = new Binder(DESCRIPTOR);
+@@ -153,9 +156,20 @@ public final class AttributionSource implements Parcelable {
+     AttributionSource(@NonNull Parcel in) {
+         this(AttributionSourceState.CREATOR.createFromParcel(in));
+ 
+-        // Since we just unpacked this object as part of it transiting a Binder
+-        // call, this is the perfect time to enforce that its UID and PID can be trusted
+-        enforceCallingUidAndPid();
++        if (!Binder.isHandlingTransaction()) {
++            Log.e(TAG, "Unable to verify calling UID #" + mAttributionSourceState.uid + " PID #"
++                    + mAttributionSourceState.pid + " when not handling Binder transaction; "
++                    + "clearing.");
++            mAttributionSourceState.pid = -1;
++            mAttributionSourceState.uid = -1;
++            mAttributionSourceState.packageName = null;
++            mAttributionSourceState.attributionTag = null;
++            mAttributionSourceState.next = null;
++        } else {
++            // Since we just unpacked this object as part of it transiting a Binder
++            // call, this is the perfect time to enforce that its UID and PID can be trusted
++            enforceCallingUidAndPid();
++        }
+     }
+ 
+     /** @hide */
+diff --git a/core/java/android/content/Context.java b/core/java/android/content/Context.java
+index b2126cf83e83..9157c4b24cf4 100644
+--- a/core/java/android/content/Context.java
++++ b/core/java/android/content/Context.java
+@@ -250,6 +250,7 @@ public abstract class Context {
+             BIND_IMPORTANT,
+             BIND_ADJUST_WITH_ACTIVITY,
+             BIND_NOT_PERCEPTIBLE,
++            BIND_DENY_ACTIVITY_STARTS,
+             BIND_INCLUDE_CAPABILITIES
+     })
+     @Retention(RetentionPolicy.SOURCE)
+@@ -370,6 +371,14 @@ public abstract class Context {
+     /***********    Public flags above this line ***********/
+     /***********    Hidden flags below this line ***********/
+ 
++    /**
++     * Flag for {@link #bindService}: If binding from an app that is visible, the bound service is
++     * allowed to start an activity from background. Add a flag so that this behavior can be opted
++     * out.
++     * @hide
++     */
++    public static final int BIND_DENY_ACTIVITY_STARTS = 0X000004000;
++
+     /**
+      * Flag for {@link #bindService}: This flag is only intended to be used by the system to
+      * indicate that a service binding is not considered as real package component usage and should
+diff --git a/core/java/android/content/Intent.java b/core/java/android/content/Intent.java
+index 6224758ce71a..ec67c7239df2 100644
+--- a/core/java/android/content/Intent.java
++++ b/core/java/android/content/Intent.java
+@@ -7322,6 +7322,9 @@ public class Intent implements Parcelable, Cloneable {
+                 int eq = uri.indexOf('=', i);
+                 if (eq < 0) eq = i-1;
+                 int semi = uri.indexOf(';', i);
++                if (semi < 0) {
++                    throw new URISyntaxException(uri, "uri end not found");
++                }
+                 String value = eq < semi ? Uri.decode(uri.substring(eq + 1, semi)) : "";
+ 
+                 // action
+diff --git a/core/java/android/content/pm/parsing/component/ParsedAttribution.java b/core/java/android/content/pm/parsing/component/ParsedAttribution.java
+index 4ec2e73a0b83..bd44120f58b5 100644
+--- a/core/java/android/content/pm/parsing/component/ParsedAttribution.java
++++ b/core/java/android/content/pm/parsing/component/ParsedAttribution.java
+@@ -40,7 +40,7 @@ public class ParsedAttribution implements Parcelable {
+     public static final int MAX_ATTRIBUTION_TAG_LEN = 50;
+ 
+     /** Maximum amount of attributions per package */
+-    private static final int MAX_NUM_ATTRIBUTIONS = 10000;
++    private static final int MAX_NUM_ATTRIBUTIONS = 1000;
+ 
+     /** Tag of the attribution */
+     public final @NonNull String tag;
+diff --git a/core/java/android/database/sqlite/SQLiteTokenizer.java b/core/java/android/database/sqlite/SQLiteTokenizer.java
+index 7e7c3fb976c7..14758f2ab5fe 100644
+--- a/core/java/android/database/sqlite/SQLiteTokenizer.java
++++ b/core/java/android/database/sqlite/SQLiteTokenizer.java
+@@ -69,6 +69,12 @@ public class SQLiteTokenizer {
+      */
+     public static final int OPTION_TOKEN_ONLY = 1 << 0;
+ 
++    /**
++     * Checks brackets; an unbalanced expression or one that attempts to close an
++     * earlier bracket will result in an exception.
++     */
++    public static final int OPTION_CHECK_BRACKETS = 1 << 1;
++
+     /**
+      * Tokenize the given SQL, returning the list of each encountered token.
+      *
+@@ -86,11 +92,13 @@ public class SQLiteTokenizer {
+      *
+      * @throws IllegalArgumentException if invalid SQL is encountered.
+      */
+-    public static void tokenize(@Nullable String sql, int options, Consumer<String> checker) {
++    public static void tokenize(@Nullable String sql, int options,
++            @Nullable Consumer<String> checker) {
+         if (sql == null) {
+             return;
+         }
+         int pos = 0;
++        int level = 0;
+         final int len = sql.length();
+         while (pos < len) {
+             final char ch = peek(sql, pos);
+@@ -105,7 +113,9 @@ public class SQLiteTokenizer {
+                 final int end = pos;
+ 
+                 final String token = sql.substring(start, end);
+-                checker.accept(token);
++                if (checker != null) {
++                    checker.accept(token);
++                }
+ 
+                 continue;
+             }
+@@ -142,9 +152,11 @@ public class SQLiteTokenizer {
+                     } else {
+                         token = tokenUnquoted;
+                     }
+-                    checker.accept(token);
++                    if (checker != null) {
++                        checker.accept(token);
++                    }
+                 } else {
+-                    if ((options &= OPTION_TOKEN_ONLY) != 0) {
++                    if ((options & OPTION_TOKEN_ONLY) != 0) {
+                         throw genException("Non-token detected", sql);
+                     }
+                 }
+@@ -164,10 +176,12 @@ public class SQLiteTokenizer {
+ 
+                 final String token = sql.substring(quoteStart + 1, quoteEnd);
+ 
+-                checker.accept(token);
++                if (checker != null) {
++                    checker.accept(token);
++                }
+                 continue;
+             }
+-            if ((options &= OPTION_TOKEN_ONLY) != 0) {
++            if ((options & OPTION_TOKEN_ONLY) != 0) {
+                 throw genException("Non-token detected", sql);
+             }
+ 
+@@ -199,11 +213,25 @@ public class SQLiteTokenizer {
+                 throw genException("Semicolon is not allowed", sql);
+             }
+ 
++            if ((options & OPTION_CHECK_BRACKETS) != 0) {
++                if (ch == '(') {
++                    level++;
++                } else if (ch == ')') {
++                    level--;
++                    if (level < 0) {
++                        throw genException("Unbalanced brackets", sql);
++                    }
++                }
++            }
++
+             // For this purpose, we can simply ignore other characters.
+             // (Note it doesn't handle the X'' literal properly and reports this X as a token,
+             // but that should be fine...)
+             pos++;
+         }
++        if ((options & OPTION_CHECK_BRACKETS) != 0 && level != 0) {
++            throw genException("Unbalanced brackets", sql);
++        }
+     }
+ 
+     /**
+diff --git a/core/java/android/net/Uri.java b/core/java/android/net/Uri.java
+index d71faee4cc8d..ed6705c8fa23 100644
+--- a/core/java/android/net/Uri.java
++++ b/core/java/android/net/Uri.java
+@@ -1391,7 +1391,11 @@ public abstract class Uri implements Parcelable, Comparable<Uri> {
+          * @param scheme name or {@code null} if this is a relative Uri
+          */
+         public Builder scheme(String scheme) {
+-            this.scheme = scheme;
++            if (scheme != null) {
++                this.scheme = scheme.replace("://", "");
++            } else {
++                this.scheme = null;
++            }
+             return this;
+         }
+ 
+diff --git a/core/java/android/os/Parcel.java b/core/java/android/os/Parcel.java
+index d0a77a031c99..403a5be7b0ea 100644
+--- a/core/java/android/os/Parcel.java
++++ b/core/java/android/os/Parcel.java
+@@ -651,6 +651,28 @@ public final class Parcel {
+         return mClassCookies != null ? mClassCookies.get(clz) : null;
+     }
+ 
++    /** @hide */
++    public void removeClassCookie(Class clz, Object expectedCookie) {
++        if (mClassCookies != null) {
++            Object removedCookie = mClassCookies.remove(clz);
++            if (removedCookie != expectedCookie) {
++                Log.wtf(TAG, "Expected to remove " + expectedCookie + " (with key=" + clz
++                        + ") but instead removed " + removedCookie);
++            }
++        } else {
++            Log.wtf(TAG, "Expected to remove " + expectedCookie + " (with key=" + clz
++                    + ") but no cookies were present");
++        }
++    }
++
++    /**
++     * Whether {@link #setClassCookie} has been called with the specified {@code clz}.
++     * @hide
++     */
++    public boolean hasClassCookie(Class clz) {
++        return mClassCookies != null && mClassCookies.containsKey(clz);
++    }
++
+     /** @hide */
+     public final void adoptClassCookies(Parcel from) {
+         mClassCookies = from.mClassCookies;
+diff --git a/core/java/android/os/PersistableBundle.java b/core/java/android/os/PersistableBundle.java
+index 9718b52eafeb..c51291b9f435 100644
+--- a/core/java/android/os/PersistableBundle.java
++++ b/core/java/android/os/PersistableBundle.java
+@@ -283,6 +283,43 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
+         XmlUtils.writeMapXml(mMap, out, this);
+     }
+ 
++    /**
++     * Checks whether all keys and values are within the given character limit.
++     * Note: Maximum character limit of String that can be saved to XML as part of bundle is 65535.
++     * Otherwise IOException is thrown.
++     * @param limit length of String keys and values in the PersistableBundle, including nested
++     *                    PersistableBundles to check against.
++     *
++     * @hide
++     */
++    public boolean isBundleContentsWithinLengthLimit(int limit) {
++        unparcel();
++        if (mMap == null) {
++            return true;
++        }
++        for (int i = 0; i < mMap.size(); i++) {
++            if (mMap.keyAt(i) != null && mMap.keyAt(i).length() > limit) {
++                return false;
++            }
++            final Object value = mMap.valueAt(i);
++            if (value instanceof String && ((String) value).length() > limit) {
++                return false;
++            } else if (value instanceof String[]) {
++                String[] stringArray =  (String[]) value;
++                for (int j = 0; j < stringArray.length; j++) {
++                    if (stringArray[j] != null
++                            && stringArray[j].length() > limit) {
++                        return false;
++                    }
++                }
++            } else if (value instanceof PersistableBundle
++                    && !((PersistableBundle) value).isBundleContentsWithinLengthLimit(limit)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
+     /** @hide */
+     static class MyReadMapCallback implements  XmlUtils.ReadMapCallback {
+         @Override
+diff --git a/core/java/android/os/UserManager.java b/core/java/android/os/UserManager.java
+index 8709f071f222..02a1377b4acc 100644
+--- a/core/java/android/os/UserManager.java
++++ b/core/java/android/os/UserManager.java
+@@ -93,6 +93,21 @@ public class UserManager {
+     private Boolean mIsManagedProfileCached;
+     private Boolean mIsProfileCached;
+ 
++    /** Maximum length of username.
++     * @hide
++     */
++    public static final int MAX_USER_NAME_LENGTH = 100;
++
++    /** Maximum length of user property String value.
++     * @hide
++     */
++    public static final int MAX_ACCOUNT_STRING_LENGTH = 500;
++
++    /** Maximum length of account options String values.
++     * @hide
++     */
++    public static final int MAX_ACCOUNT_OPTIONS_LENGTH = 1000;
++
+     /**
+      * User type representing a {@link UserHandle#USER_SYSTEM system} user that is a human user.
+      * This type of user cannot be created; it can only pre-exist on first boot.
+@@ -3185,15 +3200,15 @@ public class UserManager {
+      * time, the preferred user name and account information are used by the setup process for that
+      * user.
+      *
+-     * @param userName Optional name to assign to the user.
++     * @param userName Optional name to assign to the user. Character limit is 100.
+      * @param accountName Optional account name that will be used by the setup wizard to initialize
+-     *                    the user.
++     *                    the user. Character limit is 500.
+      * @param accountType Optional account type for the account to be created. This is required
+-     *                    if the account name is specified.
++     *                    if the account name is specified. Character limit is 500.
+      * @param accountOptions Optional bundle of data to be passed in during account creation in the
+      *                       new user via {@link AccountManager#addAccount(String, String, String[],
+      *                       Bundle, android.app.Activity, android.accounts.AccountManagerCallback,
+-     *                       Handler)}.
++     *                       Handler)}. Character limit is 1000.
+      * @return An Intent that can be launched from an Activity.
+      * @see #USER_CREATION_FAILED_NOT_PERMITTED
+      * @see #USER_CREATION_FAILED_NO_MORE_USERS
+diff --git a/core/java/android/os/ZygoteProcess.java b/core/java/android/os/ZygoteProcess.java
+index a5d57ce83539..554e51408521 100644
+--- a/core/java/android/os/ZygoteProcess.java
++++ b/core/java/android/os/ZygoteProcess.java
+@@ -431,6 +431,8 @@ public class ZygoteProcess {
+                 throw new ZygoteStartFailedEx("Embedded newlines not allowed");
+             } else if (arg.indexOf('\r') >= 0) {
+                 throw new ZygoteStartFailedEx("Embedded carriage returns not allowed");
++            } else if (arg.indexOf('\u0000') >= 0) {
++                throw new ZygoteStartFailedEx("Embedded nulls not allowed");
+             }
+         }
+ 
+@@ -972,6 +974,14 @@ public class ZygoteProcess {
+             return true;
+         }
+ 
++        for (/* NonNull */ String s : mApiDenylistExemptions) {
++            // indexOf() is intrinsified and faster than contains().
++            if (s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0 || s.indexOf('\u0000') >= 0) {
++                Slog.e(LOG_TAG, "Failed to set API denylist exemptions: Bad character");
++                mApiDenylistExemptions = Collections.emptyList();
++                return false;
++            }
++        }
+         try {
+             state.mZygoteOutputWriter.write(Integer.toString(mApiDenylistExemptions.size() + 1));
+             state.mZygoteOutputWriter.newLine();
+diff --git a/core/java/android/speech/tts/TextToSpeech.java b/core/java/android/speech/tts/TextToSpeech.java
+index 7e8622a0e694..2e162b685ac9 100644
+--- a/core/java/android/speech/tts/TextToSpeech.java
++++ b/core/java/android/speech/tts/TextToSpeech.java
+@@ -2379,7 +2379,8 @@ public class TextToSpeech {
+         boolean connect(String engine) {
+             Intent intent = new Intent(Engine.INTENT_ACTION_TTS_SERVICE);
+             intent.setPackage(engine);
+-            return mContext.bindService(intent, this, Context.BIND_AUTO_CREATE);
++            return mContext.bindService(intent, this,
++                    Context.BIND_AUTO_CREATE | Context.BIND_DENY_ACTIVITY_STARTS);
+         }
+ 
+         @Override
+diff --git a/core/java/android/view/KeyboardShortcutInfo.java b/core/java/android/view/KeyboardShortcutInfo.java
+index 2660e74dcb20..2075d77a9871 100644
+--- a/core/java/android/view/KeyboardShortcutInfo.java
++++ b/core/java/android/view/KeyboardShortcutInfo.java
+@@ -29,7 +29,7 @@ import android.os.Parcelable;
+  */
+ public final class KeyboardShortcutInfo implements Parcelable {
+     private final CharSequence mLabel;
+-    private final Icon mIcon;
++    private Icon mIcon;
+     private final char mBaseCharacter;
+     private final int mKeycode;
+     private final int mModifiers;
+@@ -115,6 +115,15 @@ public final class KeyboardShortcutInfo implements Parcelable {
+         return mIcon;
+     }
+ 
++    /**
++     * Removes an icon that was previously set.
++     *
++     * @hide
++     */
++    public void clearIcon() {
++        mIcon = null;
++    }
++
+     /**
+      * Returns the base keycode that, combined with the modifiers, triggers this shortcut. If the
+      * base character was set instead, returns {@link KeyEvent#KEYCODE_UNKNOWN}. Valid keycodes are
+@@ -165,4 +174,4 @@ public final class KeyboardShortcutInfo implements Parcelable {
+             return new KeyboardShortcutInfo[size];
+         }
+     };
+-}
+\ No newline at end of file
++}
+diff --git a/core/java/android/view/inputmethod/InputMethodSubtypeArray.java b/core/java/android/view/inputmethod/InputMethodSubtypeArray.java
+index 50e95c80cfed..ee36dc72e346 100644
+--- a/core/java/android/view/inputmethod/InputMethodSubtypeArray.java
++++ b/core/java/android/view/inputmethod/InputMethodSubtypeArray.java
+@@ -17,6 +17,7 @@
+ package android.view.inputmethod;
+ 
+ import android.compat.annotation.UnsupportedAppUsage;
++import android.os.BadParcelableException;
+ import android.os.Parcel;
+ import android.util.Slog;
+ 
+@@ -69,6 +70,9 @@ public class InputMethodSubtypeArray {
+      */
+     public InputMethodSubtypeArray(final Parcel source) {
+         mCount = source.readInt();
++        if (mCount < 0) {
++            throw new BadParcelableException("mCount must be non-negative.");
++        }
+         if (mCount > 0) {
+             mDecompressedSize = source.readInt();
+             mCompressedData = source.createByteArray();
+diff --git a/core/java/android/widget/RemoteViews.java b/core/java/android/widget/RemoteViews.java
+index 3b5ba30fe922..af38f16f7256 100644
+--- a/core/java/android/widget/RemoteViews.java
++++ b/core/java/android/widget/RemoteViews.java
+@@ -946,6 +946,13 @@ public class RemoteViews implements Parcelable, Filter {
+             return SET_REMOTE_VIEW_ADAPTER_LIST_TAG;
+         }
+ 
++        @Override
++        public void visitUris(@NonNull Consumer<Uri> visitor) {
++            for (RemoteViews remoteViews : list) {
++                remoteViews.visitUris(visitor);
++            }
++        }
++
+         int viewTypeCount;
+         ArrayList<RemoteViews> list;
+     }
+@@ -1068,6 +1075,13 @@ public class RemoteViews implements Parcelable, Filter {
+         public int getActionTag() {
+             return SET_REMOTE_COLLECTION_ITEMS_ADAPTER_TAG;
+         }
++
++        @Override
++        public void visitUris(@NonNull Consumer<Uri> visitor) {
++            if (mItems != null) {
++              mItems.visitUris(visitor);
++            }
++        }
+     }
+ 
+     private class SetRemoteViewsAdapterIntent extends Action {
+@@ -6940,6 +6954,15 @@ public class RemoteViews implements Parcelable, Filter {
+                         Math.max(mViewTypeCount, 1));
+             }
+         }
++
++        /**
++         * See {@link RemoteViews#visitUris(Consumer)}.
++         */
++        private void visitUris(@NonNull Consumer<Uri> visitor) {
++            for (RemoteViews view : mViews) {
++                view.visitUris(visitor);
++            }
++        }
+     }
+ 
+     /**
+diff --git a/core/java/android/widget/RemoteViewsAdapter.java b/core/java/android/widget/RemoteViewsAdapter.java
+index 8e293f4b356d..f8bffa7a842e 100644
+--- a/core/java/android/widget/RemoteViewsAdapter.java
++++ b/core/java/android/widget/RemoteViewsAdapter.java
+@@ -240,6 +240,11 @@ public class RemoteViewsAdapter extends BaseAdapter implements Handler.Callback
+             }
+         }
+ 
++        @Override
++        public void onNullBinding(ComponentName name) {
++            enqueueDeferredUnbindServiceMessage();
++        }
++
+         @Override
+         public void handleMessage(Message msg) {
+             RemoteViewsAdapter adapter = mAdapter.get();
+diff --git a/core/java/com/android/internal/app/ChooserActivity.java b/core/java/com/android/internal/app/ChooserActivity.java
+index 9d95a6b346b3..c741029143ec 100644
+--- a/core/java/com/android/internal/app/ChooserActivity.java
++++ b/core/java/com/android/internal/app/ChooserActivity.java
+@@ -600,6 +600,14 @@ public class ChooserActivity extends ResolverActivity implements
+ 
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
++        if (Settings.Secure.getIntForUser(getContentResolver(),
++                Settings.Secure.SECURE_FRP_MODE, 0,
++                getUserId()) == 1) {
++            Log.e(TAG, "Sharing disabled due to active FRP lock.");
++            super.onCreate(savedInstanceState);
++            finish();
++            return;
++        }
+         final long intentReceivedTime = System.currentTimeMillis();
+         getChooserActivityLogger().logSharesheetTriggered();
+         // This is the only place this value is being set. Effectively final.
+diff --git a/core/java/com/android/internal/app/ConfirmUserCreationActivity.java b/core/java/com/android/internal/app/ConfirmUserCreationActivity.java
+index 0047f43b5258..ba35169ce308 100644
+--- a/core/java/com/android/internal/app/ConfirmUserCreationActivity.java
++++ b/core/java/com/android/internal/app/ConfirmUserCreationActivity.java
+@@ -114,6 +114,14 @@ public class ConfirmUserCreationActivity extends AlertActivity
+         if (cantCreateUser) {
+             setResult(UserManager.USER_CREATION_FAILED_NOT_PERMITTED);
+             return null;
++        } else if (!(isUserPropertyWithinLimit(mUserName, UserManager.MAX_USER_NAME_LENGTH)
++                && isUserPropertyWithinLimit(mAccountName, UserManager.MAX_ACCOUNT_STRING_LENGTH)
++                && isUserPropertyWithinLimit(mAccountType, UserManager.MAX_ACCOUNT_STRING_LENGTH))
++                || (mAccountOptions != null && !mAccountOptions.isBundleContentsWithinLengthLimit(
++                UserManager.MAX_ACCOUNT_OPTIONS_LENGTH))) {
++            setResult(UserManager.USER_CREATION_FAILED_NOT_PERMITTED);
++            Log.i(TAG, "User properties must not exceed their character limits");
++            return null;
+         } else if (cantCreateAnyMoreUsers) {
+             setResult(UserManager.USER_CREATION_FAILED_NO_MORE_USERS);
+             return null;
+@@ -141,4 +149,8 @@ public class ConfirmUserCreationActivity extends AlertActivity
+         }
+         finish();
+     }
++
++    private boolean isUserPropertyWithinLimit(String property, int limit) {
++        return property == null || property.length() <= limit;
++    }
+ }
+diff --git a/core/java/com/android/internal/os/ZygoteConnection.java b/core/java/com/android/internal/os/ZygoteConnection.java
+index 993e4e7b4b3d..765901a043a0 100644
+--- a/core/java/com/android/internal/os/ZygoteConnection.java
++++ b/core/java/com/android/internal/os/ZygoteConnection.java
+@@ -93,6 +93,9 @@ class ZygoteConnection {
+             throw ex;
+         }
+ 
++        if (peer.getUid() != Process.SYSTEM_UID) {
++            throw new ZygoteSecurityException("Only system UID is allowed to connect to Zygote.");
++        }
+         isEof = false;
+     }
+ 
+diff --git a/core/java/com/android/internal/util/BinaryXmlSerializer.java b/core/java/com/android/internal/util/BinaryXmlSerializer.java
+index 485430a43768..0c64198e9360 100644
+--- a/core/java/com/android/internal/util/BinaryXmlSerializer.java
++++ b/core/java/com/android/internal/util/BinaryXmlSerializer.java
+@@ -91,6 +91,8 @@ public final class BinaryXmlSerializer implements TypedXmlSerializer {
+     static final int TYPE_BOOLEAN_TRUE = 12 << 4;
+     static final int TYPE_BOOLEAN_FALSE = 13 << 4;
+ 
++    private static final int MAX_UNSIGNED_SHORT = 65_535;
++
+     private FastDataOutput mOut;
+ 
+     /**
+@@ -220,6 +222,10 @@ public final class BinaryXmlSerializer implements TypedXmlSerializer {
+         if (namespace != null && !namespace.isEmpty()) throw illegalNamespace();
+         mOut.writeByte(ATTRIBUTE | TYPE_BYTES_HEX);
+         mOut.writeInternedUTF(name);
++        if (value.length > MAX_UNSIGNED_SHORT) {
++            throw new IOException("attributeBytesHex: input size (" + value.length
++                    + ") exceeds maximum allowed size (" + MAX_UNSIGNED_SHORT + ")");
++        }
+         mOut.writeShort(value.length);
+         mOut.write(value);
+         return this;
+@@ -231,6 +237,10 @@ public final class BinaryXmlSerializer implements TypedXmlSerializer {
+         if (namespace != null && !namespace.isEmpty()) throw illegalNamespace();
+         mOut.writeByte(ATTRIBUTE | TYPE_BYTES_BASE64);
+         mOut.writeInternedUTF(name);
++        if (value.length > MAX_UNSIGNED_SHORT) {
++            throw new IOException("attributeBytesBase64: input size (" + value.length
++                    + ") exceeds maximum allowed size (" + MAX_UNSIGNED_SHORT + ")");
++        }
+         mOut.writeShort(value.length);
+         mOut.write(value);
+         return this;
+diff --git a/core/java/com/android/internal/widget/LockPatternUtils.java b/core/java/com/android/internal/widget/LockPatternUtils.java
+index 23af93555de8..c7af0f082606 100644
+--- a/core/java/com/android/internal/widget/LockPatternUtils.java
++++ b/core/java/com/android/internal/widget/LockPatternUtils.java
+@@ -1353,8 +1353,8 @@ public class LockPatternUtils {
+     }
+ 
+     public boolean isUserInLockdown(int userId) {
+-        return getStrongAuthForUser(userId)
+-                == StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN;
++        return (getStrongAuthForUser(userId)
++                & StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN) != 0;
+     }
+ 
+     private static class WrappedCallback extends ICheckCredentialProgressCallback.Stub {
+diff --git a/core/jni/com_android_internal_os_ZygoteCommandBuffer.cpp b/core/jni/com_android_internal_os_ZygoteCommandBuffer.cpp
+index 0d45779441fd..09c1257b3e88 100644
+--- a/core/jni/com_android_internal_os_ZygoteCommandBuffer.cpp
++++ b/core/jni/com_android_internal_os_ZygoteCommandBuffer.cpp
+@@ -339,6 +339,18 @@ jstring com_android_internal_os_ZygoteCommandBuffer_nativeNextArg(JNIEnv* env, j
+   return result;
+ }
+ 
++static uid_t getSocketPeerUid(int socket, const std::function<void(const std::string&)>& fail_fn) {
++  struct ucred credentials;
++  socklen_t cred_size = sizeof credentials;
++  if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &credentials, &cred_size) == -1
++      || cred_size != sizeof credentials) {
++    fail_fn(CREATE_ERROR("Failed to get socket credentials, %s",
++                         strerror(errno)));
++  }
++
++  return credentials.uid;
++}
++
+ // Read all lines from the current command into the buffer, and then reset the buffer, so
+ // we will start reading again at the beginning of the command, starting with the argument
+ // count. And we don't need access to the fd to do so.
+@@ -396,18 +408,12 @@ jboolean com_android_internal_os_ZygoteCommandBuffer_nativeForkRepeatedly(
+     fail_fn_z("Failed to retrieve session socket timeout");
+   }
+ 
+-  struct ucred credentials;
+-  socklen_t cred_size = sizeof credentials;
+-  if (getsockopt(n_buffer->getFd(), SOL_SOCKET, SO_PEERCRED, &credentials, &cred_size) == -1
+-      || cred_size != sizeof credentials) {
+-    fail_fn_1(CREATE_ERROR("ForkMany failed to get initial credentials, %s", strerror(errno)));
++  uid_t peerUid = getSocketPeerUid(session_socket, fail_fn_1);
++  if (peerUid != static_cast<uid_t>(expected_uid)) {
++    return JNI_FALSE;
+   }
+-
+   bool first_time = true;
+   do {
+-    if (credentials.uid != expected_uid) {
+-      return JNI_FALSE;
+-    }
+     n_buffer->readAllLines(first_time ? fail_fn_1 : fail_fn_n);
+     n_buffer->reset();
+     int pid = zygote::forkApp(env, /* no pipe FDs */ -1, -1, session_socket_fds,
+@@ -437,30 +443,56 @@ jboolean com_android_internal_os_ZygoteCommandBuffer_nativeForkRepeatedly(
+     // Clear buffer and get count from next command.
+     n_buffer->clear();
+     for (;;) {
++      bool valid_session_socket = true;
+       // Poll isn't strictly necessary for now. But without it, disconnect is hard to detect.
+       int poll_res = TEMP_FAILURE_RETRY(poll(fd_structs, 2, -1 /* infinite timeout */));
+       if ((fd_structs[SESSION_IDX].revents & POLLIN) != 0) {
+         if (n_buffer->getCount(fail_fn_z) != 0) {
+           break;
+-        }  // else disconnected;
++        } else {
++          // Session socket was disconnected
++          valid_session_socket = false;
++          close(session_socket);
++        }
+       } else if (poll_res == 0 || (fd_structs[ZYGOTE_IDX].revents & POLLIN) == 0) {
+         fail_fn_z(
+             CREATE_ERROR("Poll returned with no descriptors ready! Poll returned %d", poll_res));
+       }
+-      // We've now seen either a disconnect or connect request.
+-      close(session_socket);
+-      int new_fd = TEMP_FAILURE_RETRY(accept(zygote_socket_fd, nullptr, nullptr));
++      int new_fd = -1;
++      do {
++        // We've now seen either a disconnect or connect request.
++        new_fd = TEMP_FAILURE_RETRY(accept(zygote_socket_fd, nullptr, nullptr));
++        if (new_fd == -1) {
++          fail_fn_z(CREATE_ERROR("Accept(%d) failed: %s", zygote_socket_fd, strerror(errno)));
++        }
++        uid_t newPeerUid = getSocketPeerUid(new_fd, fail_fn_1);
++        if (newPeerUid != static_cast<uid_t>(expected_uid)) {
++          ALOGW("Dropping new connection with a mismatched uid %d\n", newPeerUid);
++          close(new_fd);
++          new_fd = -1;
++        } else {
++          // If we still have a valid session socket, close it now
++          if (valid_session_socket) {
++              close(session_socket);
++          }
++          valid_session_socket = true;
++        }
++      } while (!valid_session_socket);
++
++      // At this point we either have a valid new connection (new_fd > 0), or
++      // an existing session socket we can poll on
+       if (new_fd == -1) {
+-        fail_fn_z(CREATE_ERROR("Accept(%d) failed: %s", zygote_socket_fd, strerror(errno)));
++        // The new connection wasn't valid, and we still have an old one; retry polling
++        continue;
+       }
+       if (new_fd != session_socket) {
+-          // Move new_fd back to the old value, so that we don't have to change Java-level data
+-          // structures to reflect a change. This implicitly closes the old one.
+-          if (TEMP_FAILURE_RETRY(dup2(new_fd, session_socket)) != session_socket) {
+-            fail_fn_z(CREATE_ERROR("Failed to move fd %d to %d: %s",
+-                                   new_fd, session_socket, strerror(errno)));
+-          }
+-          close(new_fd);  //  On Linux, fd is closed even if EINTR is returned.
++        // Move new_fd back to the old value, so that we don't have to change Java-level data
++        // structures to reflect a change. This implicitly closes the old one.
++        if (TEMP_FAILURE_RETRY(dup2(new_fd, session_socket)) != session_socket) {
++          fail_fn_z(CREATE_ERROR("Failed to move fd %d to %d: %s",
++                                 new_fd, session_socket, strerror(errno)));
++        }
++        close(new_fd);  //  On Linux, fd is closed even if EINTR is returned.
+       }
+       // If we ever return, we effectively reuse the old Java ZygoteConnection.
+       // None of its state needs to change.
+@@ -472,13 +504,6 @@ jboolean com_android_internal_os_ZygoteCommandBuffer_nativeForkRepeatedly(
+         fail_fn_z(CREATE_ERROR("Failed to set send timeout for socket %d: %s",
+                                session_socket, strerror(errno)));
+       }
+-      if (getsockopt(session_socket, SOL_SOCKET, SO_PEERCRED, &credentials, &cred_size) == -1) {
+-        fail_fn_z(CREATE_ERROR("ForkMany failed to get credentials: %s", strerror(errno)));
+-      }
+-      if (cred_size != sizeof credentials) {
+-        fail_fn_z(CREATE_ERROR("ForkMany credential size = %d, should be %d",
+-                               cred_size, static_cast<int>(sizeof credentials)));
+-      }
+     }
+     first_time = false;
+   } while (n_buffer->isSimpleForkCommand(minUid, fail_fn_n));
+diff --git a/core/proto/android/server/activitymanagerservice.proto b/core/proto/android/server/activitymanagerservice.proto
+index 17dc4589d402..24d2c90b8215 100644
+--- a/core/proto/android/server/activitymanagerservice.proto
++++ b/core/proto/android/server/activitymanagerservice.proto
+@@ -524,6 +524,7 @@ message ConnectionRecordProto {
+         DEAD = 15;
+         NOT_PERCEPTIBLE = 16;
+         INCLUDE_CAPABILITIES = 17;
++        DENY_ACTIVITY_STARTS = 18;
+     }
+     repeated Flag flags = 3;
+     optional string service_name = 4;
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 654fc2fa9936..e77b3e3d11cc 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -4960,8 +4960,10 @@
+ 
+     <!-- Allows an application to manage network policies (such as warning and disable
+          limits) and to define application-specific rules. @hide -->
++    <!-- Xandroid: signature|privileged so the privileged launcher can
++         offer the per-app Off/On internet long-press toggle. -->
+     <permission android:name="android.permission.MANAGE_NETWORK_POLICY"
+-        android:protectionLevel="signature" />
++        android:protectionLevel="signature|privileged" />
+ 
+     <!-- @SystemApi @hide @deprecated use UPDATE_DEVICE_STATS instead -->
+     <permission android:name="android.permission.MODIFY_NETWORK_ACCOUNTING"
+diff --git a/core/res/res/anim/activity_close_enter.xml b/core/res/res/anim/activity_close_enter.xml
+index 9fa7c5498ea6..67b15d2fe1f9 100644
+--- a/core/res/res/anim/activity_close_enter.xml
++++ b/core/res/res/anim/activity_close_enter.xml
+@@ -1,4 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
+ <!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+@@ -20,15 +25,15 @@
+ <set xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shareInterpolator="false">
+     <scale
+-        android:fromXScale="1.1"
++        android:fromXScale="1.06"
+         android:toXScale="1"
+-        android:fromYScale="1.1"
++        android:fromYScale="1.06"
+         android:toYScale="1"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="256"/>
+ </set>
+\ No newline at end of file
+diff --git a/core/res/res/anim/activity_close_exit.xml b/core/res/res/anim/activity_close_exit.xml
+index 514560f14b33..2b3c8675dcb7 100644
+--- a/core/res/res/anim/activity_close_exit.xml
++++ b/core/res/res/anim/activity_close_exit.xml
+@@ -1,4 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
+ <!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+@@ -28,18 +33,18 @@
+         android:fillBefore="true"
+         android:fillAfter="true"
+         android:interpolator="@interpolator/linear"
+-        android:startOffset="33"
+-        android:duration="50"/>
++        android:startOffset="0"
++        android:duration="167"/>
+     <scale
+         android:fromXScale="1"
+-        android:toXScale="0.9"
++        android:toXScale="0.94"
+         android:fromYScale="1"
+-        android:toYScale="0.9"
++        android:toYScale="0.94"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="256"/>
+ </set>
+diff --git a/core/res/res/anim/activity_open_enter.xml b/core/res/res/anim/activity_open_enter.xml
+index 68c0221e7470..ca0f8718fc27 100644
+--- a/core/res/res/anim/activity_open_enter.xml
++++ b/core/res/res/anim/activity_open_enter.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+ **
+@@ -26,18 +31,18 @@
+         android:fillBefore="true"
+         android:fillAfter="true"
+         android:interpolator="@interpolator/linear"
+-        android:startOffset="50"
+-        android:duration="50"/>
++        android:startOffset="0"
++        android:duration="111"/>
+     <scale
+-        android:fromXScale="0.85"
++        android:fromXScale="0.92"
+         android:toXScale="1"
+-        android:fromYScale="0.85"
++        android:fromYScale="0.92"
+         android:toYScale="1"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="278"/>
+ </set>
+diff --git a/core/res/res/anim/activity_open_exit.xml b/core/res/res/anim/activity_open_exit.xml
+index 3865d2149f42..2dc80fb79022 100644
+--- a/core/res/res/anim/activity_open_exit.xml
++++ b/core/res/res/anim/activity_open_exit.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+ **
+@@ -22,24 +27,24 @@
+     <!-- Fade out, over a black surface, which simulates a black scrim -->
+     <alpha
+         android:fromAlpha="1"
+-        android:toAlpha="0.4"
++        android:toAlpha="0.55"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+         android:interpolator="@interpolator/linear"
+-        android:startOffset="83"
+-        android:duration="167"/>
++        android:startOffset="0"
++        android:duration="222"/>
+ 
+     <scale
+         android:fromXScale="1"
+-        android:toXScale="1.05"
++        android:toXScale="1.03"
+         android:fromYScale="1"
+-        android:toYScale="1.05"
++        android:toYScale="1.03"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="278"/>
+ </set>
+\ No newline at end of file
+diff --git a/core/res/res/anim/activity_translucent_close_exit.xml b/core/res/res/anim/activity_translucent_close_exit.xml
+index 02df0ff5052a..9d9c8ebddbc9 100644
+--- a/core/res/res/anim/activity_translucent_close_exit.xml
++++ b/core/res/res/anim/activity_translucent_close_exit.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+   ~ Copyright (C) 2018 The Android Open Source Project
+   ~
+   ~ Licensed under the Apache License, Version 2.0 (the "License");
+@@ -20,6 +25,6 @@
+     <translate
+         android:fromYDelta="0%"
+         android:toYDelta="100%"
+-        android:interpolator="@interpolator/accelerate_quad"
+-        android:duration="250"/>
++        android:interpolator="@interpolator/fast_out_linear_in"
++        android:duration="200"/>
+ </set>
+diff --git a/core/res/res/anim/activity_translucent_open_enter.xml b/core/res/res/anim/activity_translucent_open_enter.xml
+index da3ddedff1c5..3926754d507e 100644
+--- a/core/res/res/anim/activity_translucent_open_enter.xml
++++ b/core/res/res/anim/activity_translucent_open_enter.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+   ~ Copyright (C) 2018 The Android Open Source Project
+   ~
+   ~ Licensed under the Apache License, Version 2.0 (the "License");
+@@ -20,5 +25,5 @@
+         android:fromYDelta="100%"
+         android:toYDelta="0"
+         android:interpolator="@interpolator/linear_out_slow_in"
+-        android:duration="300"/>
++        android:duration="256"/>
+ </set>
+diff --git a/core/res/res/anim/app_starting_exit.xml b/core/res/res/anim/app_starting_exit.xml
+index dfa42e206c28..653919ac4ce5 100644
+--- a/core/res/res/anim/app_starting_exit.xml
++++ b/core/res/res/anim/app_starting_exit.xml
+@@ -1,4 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
+ <!--
+ /* //device/apps/common/res/anim/options_panel_exit.xml
+ **
+@@ -24,5 +29,5 @@
+     android:interpolator="@interpolator/linear"
+     android:fromAlpha="1.0"
+     android:toAlpha="0.0"
+-    android:duration="150" />
++    android:duration="133" />
+ 
+diff --git a/core/res/res/anim/task_close_enter.xml b/core/res/res/anim/task_close_enter.xml
+index 52017b1091bc..bb8a991405ed 100644
+--- a/core/res/res/anim/task_close_enter.xml
++++ b/core/res/res/anim/task_close_enter.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+ **
+@@ -26,7 +31,7 @@
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
++        android:interpolator="@interpolator/fast_out_slow_in"
+         android:startOffset="0"
+-        android:duration="500"/>
++        android:duration="333"/>
+ </set>
+\ No newline at end of file
+diff --git a/core/res/res/anim/task_close_exit.xml b/core/res/res/anim/task_close_exit.xml
+index 3a8dd934cd17..531033bd895d 100644
+--- a/core/res/res/anim/task_close_exit.xml
++++ b/core/res/res/anim/task_close_exit.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+ **
+@@ -26,8 +31,8 @@
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
++        android:interpolator="@interpolator/fast_out_slow_in"
+         android:startOffset="0"
+-        android:duration="500"/>
++        android:duration="333"/>
+ 
+ </set>
+diff --git a/core/res/res/anim/task_fragment_close_enter.xml b/core/res/res/anim/task_fragment_close_enter.xml
+index c940552d53ad..e0ef4f203a60 100644
+--- a/core/res/res/anim/task_fragment_close_enter.xml
++++ b/core/res/res/anim/task_fragment_close_enter.xml
+@@ -1,4 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
+ <!--
+   Copyright (C) 2021 The Android Open Source Project
+ 
+@@ -18,15 +23,15 @@
+ <set xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shareInterpolator="false">
+     <scale
+-        android:fromXScale="1.1"
++        android:fromXScale="1.06"
+         android:toXScale="1"
+-        android:fromYScale="1.1"
++        android:fromYScale="1.06"
+         android:toYScale="1"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="256"/>
+ </set>
+\ No newline at end of file
+diff --git a/core/res/res/anim/task_fragment_close_exit.xml b/core/res/res/anim/task_fragment_close_exit.xml
+index 8998f764ff9b..759f3461c8a2 100644
+--- a/core/res/res/anim/task_fragment_close_exit.xml
++++ b/core/res/res/anim/task_fragment_close_exit.xml
+@@ -1,4 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
+ <!--
+   Copyright (C) 2021 The Android Open Source Project
+ 
+@@ -25,18 +30,18 @@
+         android:fillBefore="true"
+         android:fillAfter="true"
+         android:interpolator="@interpolator/linear"
+-        android:startOffset="33"
+-        android:duration="50"/>
++        android:startOffset="0"
++        android:duration="167"/>
+     <scale
+         android:fromXScale="1"
+-        android:toXScale="0.9"
++        android:toXScale="0.94"
+         android:fromYScale="1"
+-        android:toYScale="0.9"
++        android:toYScale="0.94"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="256"/>
+ </set>
+diff --git a/core/res/res/anim/task_fragment_open_enter.xml b/core/res/res/anim/task_fragment_open_enter.xml
+index 6bc47deb2de4..eac434ca2764 100644
+--- a/core/res/res/anim/task_fragment_open_enter.xml
++++ b/core/res/res/anim/task_fragment_open_enter.xml
+@@ -1,4 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
+ <!--
+   Copyright (C) 2021 The Android Open Source Project
+ 
+@@ -24,18 +29,18 @@
+         android:fillBefore="true"
+         android:fillAfter="true"
+         android:interpolator="@interpolator/linear"
+-        android:startOffset="50"
+-        android:duration="50"/>
++        android:startOffset="0"
++        android:duration="111"/>
+     <scale
+-        android:fromXScale="0.85"
++        android:fromXScale="0.92"
+         android:toXScale="1"
+-        android:fromYScale="0.85"
++        android:fromYScale="0.92"
+         android:toYScale="1"
+         android:pivotX="50%"
+         android:pivotY="50%"
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
+-        android:duration="400"/>
++        android:interpolator="@interpolator/fast_out_slow_in"
++        android:duration="278"/>
+ </set>
+diff --git a/core/res/res/anim/task_open_enter.xml b/core/res/res/anim/task_open_enter.xml
+index 3c934382bb75..b248e6de1c49 100644
+--- a/core/res/res/anim/task_open_enter.xml
++++ b/core/res/res/anim/task_open_enter.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+ **
+@@ -28,7 +33,7 @@
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
++        android:interpolator="@interpolator/fast_out_slow_in"
+         android:startOffset="0"
+-        android:duration="500"/>
++        android:duration="333"/>
+ </set>
+\ No newline at end of file
+diff --git a/core/res/res/anim/task_open_exit.xml b/core/res/res/anim/task_open_exit.xml
+index 21fec7f694bf..09f36ae1034b 100644
+--- a/core/res/res/anim/task_open_exit.xml
++++ b/core/res/res/anim/task_open_exit.xml
+@@ -1,4 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?><!-- Xandroid overlay: tuned for Infinix Hot 30i X669C (Helio G37, 90Hz).
++     Shorter frame-aligned durations, smaller scale travel, no dead
++     startOffset frames, fast_out_slow_in instead of the long-tail
++     fast_out_extra_slow_in. No blur. Gestural nav/recents untouched
++     (Launcher Quickstep remote animations are separate). -->
++<!--
+ /*
+ ** Copyright 2009, The Android Open Source Project
+ **
+@@ -26,8 +31,8 @@
+         android:fillEnabled="true"
+         android:fillBefore="true"
+         android:fillAfter="true"
+-        android:interpolator="@interpolator/fast_out_extra_slow_in"
++        android:interpolator="@interpolator/fast_out_slow_in"
+         android:startOffset="0"
+-        android:duration="500"/>
++        android:duration="333"/>
+ 
+ </set>
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index a4882de80721..d50399acf93c 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -807,11 +807,11 @@
+     <integer name="config_defaultNightDisplayCustomEndTime">21600000</integer>
+ 
+     <!-- Minimum color temperature, in Kelvin, supported by Night display. -->
+-    <integer name="config_nightDisplayColorTemperatureMin">1600</integer>
++    <integer name="config_nightDisplayColorTemperatureMin">2596</integer>
+ 
+     <!-- Default color temperature, in Kelvin, to tint the screen when Night display is
+          activated. -->
+-    <integer name="config_nightDisplayColorTemperatureDefault">2650</integer>
++    <integer name="config_nightDisplayColorTemperatureDefault">2850</integer>
+ 
+     <!-- Maximum color temperature, in Kelvin, supported by Night display. -->
+     <integer name="config_nightDisplayColorTemperatureMax">4082</integer>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index c9f59adbf93a..f8395afd29bb 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2351,6 +2351,7 @@
+ 
+   <!-- From Phone -->
+   <java-symbol type="bool" name="config_built_in_sip_phone" />
++  <java-symbol type="id" name="minimize_window" />
+   <java-symbol type="id" name="maximize_window" />
+   <java-symbol type="id" name="close_window" />
+   <java-symbol type="layout" name="decor_caption" />
+diff --git a/core/tests/coretests/src/android/net/UriTest.java b/core/tests/coretests/src/android/net/UriTest.java
+index 3733bfa586d1..35641285e3c5 100644
+--- a/core/tests/coretests/src/android/net/UriTest.java
++++ b/core/tests/coretests/src/android/net/UriTest.java
+@@ -18,6 +18,7 @@ package android.net;
+ 
+ import android.content.ContentUris;
+ import android.os.Parcel;
++import android.platform.test.annotations.AsbSecurityTest;
+ 
+ import androidx.test.filters.SmallTest;
+ 
+@@ -88,6 +89,16 @@ public class UriTest extends TestCase {
+         assertNull(u.getHost());
+     }
+ 
++    @AsbSecurityTest(cveBugId = 261721900)
++    @SmallTest
++    public void testSchemeSanitization() {
++        Uri uri = new Uri.Builder()
++                .scheme("http://https://evil.com:/te:st/")
++                .authority("google.com").path("one/way").build();
++        assertEquals("httphttpsevil.com:/te:st/", uri.getScheme());
++        assertEquals("httphttpsevil.com:/te:st/://google.com/one/way", uri.toString());
++    }
++
+     @SmallTest
+     public void testStringUri() {
+         assertEquals("bob lee",
+diff --git a/core/tests/coretests/src/android/os/ParcelTest.java b/core/tests/coretests/src/android/os/ParcelTest.java
+index dcb3e2f23da8..a21ea30a4b29 100644
+--- a/core/tests/coretests/src/android/os/ParcelTest.java
++++ b/core/tests/coretests/src/android/os/ParcelTest.java
+@@ -16,15 +16,20 @@
+ 
+ package android.os;
+ 
++import static com.google.common.truth.Truth.assertThat;
++
+ import static org.junit.Assert.assertEquals;
+ 
+ import android.platform.test.annotations.Presubmit;
++import android.util.Log;
+ 
+ import androidx.test.runner.AndroidJUnit4;
+ 
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ 
++import java.util.ArrayList;
++
+ @Presubmit
+ @RunWith(AndroidJUnit4.class)
+ public class ParcelTest {
+@@ -110,4 +115,48 @@ public class ParcelTest {
+             assertEquals(string, p.readString16());
+         }
+     }
++
++    @Test
++    public void testClassCookies() {
++        Parcel p = Parcel.obtain();
++        assertThat(p.hasClassCookie(ParcelTest.class)).isFalse();
++
++        p.setClassCookie(ParcelTest.class, "string_cookie");
++        assertThat(p.hasClassCookie(ParcelTest.class)).isTrue();
++        assertThat(p.getClassCookie(ParcelTest.class)).isEqualTo("string_cookie");
++
++        p.removeClassCookie(ParcelTest.class, "string_cookie");
++        assertThat(p.hasClassCookie(ParcelTest.class)).isFalse();
++        assertThat(p.getClassCookie(ParcelTest.class)).isEqualTo(null);
++
++        p.setClassCookie(ParcelTest.class, "to_be_discarded_cookie");
++        p.recycle();
++        assertThat(p.getClassCookie(ParcelTest.class)).isNull();
++    }
++
++    @Test
++    public void testClassCookies_removeUnexpected() {
++        Parcel p = Parcel.obtain();
++
++        assertLogsWtf(() -> p.removeClassCookie(ParcelTest.class, "not_present"));
++
++        p.setClassCookie(ParcelTest.class, "value");
++
++        assertLogsWtf(() -> p.removeClassCookie(ParcelTest.class, "different"));
++        assertThat(p.getClassCookie(ParcelTest.class)).isNull(); // still removed
++
++        p.recycle();
++    }
++
++    private static void assertLogsWtf(Runnable test) {
++        ArrayList<Log.TerribleFailure> wtfs = new ArrayList<>();
++        Log.TerribleFailureHandler oldHandler = Log.setWtfHandler(
++                (tag, what, system) -> wtfs.add(what));
++        try {
++            test.run();
++        } finally {
++            Log.setWtfHandler(oldHandler);
++        }
++        assertThat(wtfs).hasSize(1);
++    }
+ }
+diff --git a/core/tests/coretests/src/android/util/BinaryXmlTest.java b/core/tests/coretests/src/android/util/BinaryXmlTest.java
+index fd625dce0254..b369868c0d9a 100644
+--- a/core/tests/coretests/src/android/util/BinaryXmlTest.java
++++ b/core/tests/coretests/src/android/util/BinaryXmlTest.java
+@@ -24,6 +24,8 @@ import static android.util.XmlTest.doVerifyRead;
+ import static android.util.XmlTest.doVerifyWrite;
+ 
+ import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertThrows;
++import static org.junit.Assert.fail;
+ import static org.xmlpull.v1.XmlPullParser.START_TAG;
+ 
+ import android.os.PersistableBundle;
+@@ -38,12 +40,15 @@ import java.io.ByteArrayOutputStream;
+ import java.io.File;
+ import java.io.FileInputStream;
+ import java.io.FileOutputStream;
++import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+ import java.nio.charset.StandardCharsets;
+ 
+ @RunWith(AndroidJUnit4.class)
+ public class BinaryXmlTest {
++    private static final int MAX_UNSIGNED_SHORT = 65_535;
++
+     /**
+      * Verify that we can write and read large numbers of interned
+      * {@link String} values.
+@@ -167,4 +172,49 @@ public class BinaryXmlTest {
+             }
+         }
+     }
++
++    @Test
++    public void testAttributeBytes_BinaryDataOverflow() throws Exception {
++        final TypedXmlSerializer out = Xml.newBinarySerializer();
++        final ByteArrayOutputStream os = new ByteArrayOutputStream();
++        out.setOutput(os, StandardCharsets.UTF_8.name());
++
++        final byte[] testBytes = new byte[MAX_UNSIGNED_SHORT + 1];
++        assertThrows(IOException.class,
++                () -> out.attributeBytesHex(/* namespace */ null, /* name */ "attributeBytesHex",
++                        testBytes));
++
++        assertThrows(IOException.class,
++                () -> out.attributeBytesBase64(/* namespace */ null, /* name */
++                        "attributeBytesBase64", testBytes));
++    }
++
++    @Test
++    public void testAttributeBytesHex_MaximumBinaryData() throws Exception {
++        final TypedXmlSerializer out = Xml.newBinarySerializer();
++        final ByteArrayOutputStream os = new ByteArrayOutputStream();
++        out.setOutput(os, StandardCharsets.UTF_8.name());
++
++        final byte[] testBytes = new byte[MAX_UNSIGNED_SHORT];
++        try {
++            out.attributeBytesHex(/* namespace */ null, /* name */ "attributeBytesHex", testBytes);
++        } catch (Exception e) {
++            fail("testAttributeBytesHex fails with exception: " + e.toString());
++        }
++    }
++
++    @Test
++    public void testAttributeBytesBase64_MaximumBinaryData() throws Exception {
++        final TypedXmlSerializer out = Xml.newBinarySerializer();
++        final ByteArrayOutputStream os = new ByteArrayOutputStream();
++        out.setOutput(os, StandardCharsets.UTF_8.name());
++
++        final byte[] testBytes = new byte[MAX_UNSIGNED_SHORT];
++        try {
++            out.attributeBytesBase64(/* namespace */ null, /* name */ "attributeBytesBase64",
++                    testBytes);
++        } catch (Exception e) {
++            fail("testAttributeBytesBase64 fails with exception: " + e.toString());
++        }
++    }
+ }
+diff --git a/core/tests/coretests/src/android/view/inputmethod/InputMethodSubtypeArrayTest.java b/core/tests/coretests/src/android/view/inputmethod/InputMethodSubtypeArrayTest.java
+index e2fb46af5b64..5af8558ccde9 100644
+--- a/core/tests/coretests/src/android/view/inputmethod/InputMethodSubtypeArrayTest.java
++++ b/core/tests/coretests/src/android/view/inputmethod/InputMethodSubtypeArrayTest.java
+@@ -16,9 +16,14 @@
+ 
+ package android.view.inputmethod;
+ 
++import static com.google.common.truth.Truth.assertThat;
++import static com.google.common.truth.Truth.assertWithMessage;
++
+ import static org.junit.Assert.assertEquals;
+ 
++import android.os.BadParcelableException;
+ import android.os.Parcel;
++import android.platform.test.annotations.Presubmit;
+ import android.view.inputmethod.InputMethodSubtype.InputMethodSubtypeBuilder;
+ 
+ import androidx.test.filters.SmallTest;
+@@ -31,6 +36,7 @@ import java.util.ArrayList;
+ 
+ @SmallTest
+ @RunWith(AndroidJUnit4.class)
++@Presubmit
+ public class InputMethodSubtypeArrayTest {
+ 
+     @Test
+@@ -59,6 +65,36 @@ public class InputMethodSubtypeArrayTest {
+         assertEquals(clonedArray.get(2), clonedClonedArray.get(2));
+     }
+ 
++    @Test
++    public void testNegativeCount() throws Exception {
++        InputMethodSubtypeArray negativeCountArray;
++        try {
++            // Construct a InputMethodSubtypeArray with: mCount = -1
++            Parcel p = Parcel.obtain();
++            p.writeInt(-1);
++            p.setDataPosition(0);
++            negativeCountArray = new InputMethodSubtypeArray(p);
++        } catch (BadParcelableException e) {
++            // Expected with fix: Prevent negative mCount
++            assertThat(e).hasMessageThat().contains("mCount");
++            return;
++        }
++        assertWithMessage("Test set-up failed")
++                .that(negativeCountArray.getCount()).isEqualTo(-1);
++
++        Parcel p = Parcel.obtain();
++        // Writes: int (mCount), int (mDecompressedSize), byte[] (mCompressedData)
++        negativeCountArray.writeToParcel(p);
++        p.setDataPosition(0);
++        // Reads: int (mCount)
++        // Leaves: int (mDecompressedSize), byte[] (mCompressedData)
++        new InputMethodSubtypeArray(p);
++
++        assertWithMessage("Didn't read all data that was previously written")
++                .that(p.dataPosition())
++                .isEqualTo(p.dataSize());
++    }
++
+     InputMethodSubtypeArray cloneViaParcel(final InputMethodSubtypeArray original) {
+         Parcel parcel = null;
+         try {
+diff --git a/core/tests/utiltests/src/com/android/internal/util/LockPatternUtilsTest.java b/core/tests/utiltests/src/com/android/internal/util/LockPatternUtilsTest.java
+index 50e8474e8d52..01494a7659a5 100644
+--- a/core/tests/utiltests/src/com/android/internal/util/LockPatternUtilsTest.java
++++ b/core/tests/utiltests/src/com/android/internal/util/LockPatternUtilsTest.java
+@@ -19,6 +19,10 @@ package com.android.internal.util;
+ import static android.app.admin.DevicePolicyManager.PASSWORD_QUALITY_MANAGED;
+ import static android.app.admin.DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED;
+ 
++import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_NOT_REQUIRED;
++import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_LOCKOUT;
++import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN;
++
+ import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertTrue;
+ import static org.mockito.Mockito.doReturn;
+@@ -48,12 +52,15 @@ import org.mockito.Mockito;
+ @SmallTest
+ public class LockPatternUtilsTest {
+ 
++    private ILockSettings mLockSettings;
++    private static final int USER_ID = 1;
+     private static final int DEMO_USER_ID = 5;
+ 
+     private LockPatternUtils mLockPatternUtils;
+ 
+     private void configureTest(boolean isSecure, boolean isDemoUser, int deviceDemoMode)
+             throws Exception {
++        mLockSettings = Mockito.mock(ILockSettings.class);
+         final Context context = spy(new ContextWrapper(InstrumentationRegistry.getTargetContext()));
+ 
+         final MockContentResolver cr = new MockContentResolver(context);
+@@ -61,15 +68,14 @@ public class LockPatternUtilsTest {
+         when(context.getContentResolver()).thenReturn(cr);
+         Settings.Global.putInt(cr, Settings.Global.DEVICE_DEMO_MODE, deviceDemoMode);
+ 
+-        final ILockSettings ils = Mockito.mock(ILockSettings.class);
+-        when(ils.getCredentialType(DEMO_USER_ID)).thenReturn(
++        when(mLockSettings.getCredentialType(DEMO_USER_ID)).thenReturn(
+                 isSecure ? LockPatternUtils.CREDENTIAL_TYPE_PASSWORD
+                          : LockPatternUtils.CREDENTIAL_TYPE_NONE);
+-        when(ils.getLong("lockscreen.password_type", PASSWORD_QUALITY_UNSPECIFIED, DEMO_USER_ID))
+-                .thenReturn((long) PASSWORD_QUALITY_MANAGED);
++        when(mLockSettings.getLong("lockscreen.password_type", PASSWORD_QUALITY_UNSPECIFIED,
++                DEMO_USER_ID)).thenReturn((long) PASSWORD_QUALITY_MANAGED);
+         // TODO(b/63758238): stop spying the class under test
+         mLockPatternUtils = spy(new LockPatternUtils(context));
+-        when(mLockPatternUtils.getLockSettings()).thenReturn(ils);
++        when(mLockPatternUtils.getLockSettings()).thenReturn(mLockSettings);
+         doReturn(true).when(mLockPatternUtils).hasSecureLockScreen();
+ 
+         final UserInfo userInfo = Mockito.mock(UserInfo.class);
+@@ -79,6 +85,31 @@ public class LockPatternUtilsTest {
+         when(context.getSystemService(Context.USER_SERVICE)).thenReturn(um);
+     }
+ 
++    @Test
++    public void isUserInLockDown() throws Exception {
++        configureTest(true, false, 2);
++
++        // GIVEN strong auth not required
++        when(mLockSettings.getStrongAuthForUser(USER_ID)).thenReturn(STRONG_AUTH_NOT_REQUIRED);
++
++        // THEN user isn't in lockdown
++        assertFalse(mLockPatternUtils.isUserInLockdown(USER_ID));
++
++        // GIVEN lockdown
++        when(mLockSettings.getStrongAuthForUser(USER_ID)).thenReturn(
++                STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN);
++
++        // THEN user is in lockdown
++        assertTrue(mLockPatternUtils.isUserInLockdown(USER_ID));
++
++        // GIVEN lockdown and lockout
++        when(mLockSettings.getStrongAuthForUser(USER_ID)).thenReturn(
++                STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN | STRONG_AUTH_REQUIRED_AFTER_LOCKOUT);
++
++        // THEN user is in lockdown
++        assertTrue(mLockPatternUtils.isUserInLockdown(USER_ID));
++    }
++
+     @Test
+     public void isLockScreenDisabled_isDemoUser_true() throws Exception {
+         configureTest(false, true, 2);
+diff --git a/keystore/java/android/security/AndroidKeyStoreMaintenance.java b/keystore/java/android/security/AndroidKeyStoreMaintenance.java
+index 919a93b8f107..b2d1755bb860 100644
+--- a/keystore/java/android/security/AndroidKeyStoreMaintenance.java
++++ b/keystore/java/android/security/AndroidKeyStoreMaintenance.java
+@@ -18,8 +18,10 @@ package android.security;
+ 
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
++import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.ServiceSpecificException;
++import android.os.StrictMode;
+ import android.security.maintenance.IKeystoreMaintenance;
+ import android.system.keystore2.Domain;
+ import android.system.keystore2.KeyDescriptor;
+@@ -183,4 +185,24 @@ public class AndroidKeyStoreMaintenance {
+             return SYSTEM_ERROR;
+         }
+     }
++
++    /**
++    * Deletes all keys in all KeyMint devices.
++    * Called by RecoverySystem before rebooting to recovery in order to delete all KeyMint keys,
++    * including synthetic password protector keys (used by LockSettingsService), as well as keys
++    * protecting DE and metadata encryption keys (used by vold). This ensures that FBE-encrypted
++    * data is unrecoverable even if the data wipe in recovery is interrupted or skipped.
++    */
++    public static void deleteAllKeys() throws KeyStoreException {
++        StrictMode.noteDiskWrite();
++        try {
++            getService().deleteAllKeys();
++        } catch (RemoteException | NullPointerException e) {
++            throw new KeyStoreException(SYSTEM_ERROR,
++                    "Failure to connect to Keystore while trying to delete all keys.");
++        } catch (ServiceSpecificException e) {
++            throw new KeyStoreException(e.errorCode,
++                    "Keystore error while trying to delete all keys.");
++        }
++    }
+ }
+diff --git a/media/java/android/media/RingtoneManager.java b/media/java/android/media/RingtoneManager.java
+index b6d056d8fb15..210749b62fda 100644
+--- a/media/java/android/media/RingtoneManager.java
++++ b/media/java/android/media/RingtoneManager.java
+@@ -887,9 +887,13 @@ public class RingtoneManager {
+                         + " ignored: failure to find mimeType (no access from this context?)");
+                 return;
+             }
+-            if (!(mimeType.startsWith("audio/") || mimeType.equals("application/ogg"))) {
++            if (!(mimeType.startsWith("audio/") || mimeType.equals("application/ogg")
++                    || mimeType.equals("application/x-flac")
++                    // also check for video ringtones
++                    || mimeType.startsWith("video/") || mimeType.equals("application/mp4"))) {
+                 Log.e(TAG, "setActualDefaultRingtoneUri for URI:" + ringtoneUri
+-                        + " ignored: associated mimeType:" + mimeType + " is not an audio type");
++                        + " ignored: associated MIME type:" + mimeType
++                        + " is not a recognized audio or video type");
+                 return;
+             }
+         }
+diff --git a/media/java/android/media/session/ParcelableListBinder.java b/media/java/android/media/session/ParcelableListBinder.java
+index bbf1e0889b68..d78828462b1e 100644
+--- a/media/java/android/media/session/ParcelableListBinder.java
++++ b/media/java/android/media/session/ParcelableListBinder.java
+@@ -45,6 +45,7 @@ public class ParcelableListBinder<T extends Parcelable> extends Binder {
+     private static final int END_OF_PARCEL = 0;
+     private static final int ITEM_CONTINUED = 1;
+ 
++    private final Class<T> mListElementsClass;
+     private final Consumer<List<T>> mConsumer;
+ 
+     private final Object mLock = new Object();
+@@ -61,9 +62,11 @@ public class ParcelableListBinder<T extends Parcelable> extends Binder {
+     /**
+      * Creates an instance.
+      *
++     * @param listElementsClass the class of the list elements.
+      * @param consumer a consumer that consumes the list received
+      */
+-    public ParcelableListBinder(@NonNull Consumer<List<T>> consumer) {
++    public ParcelableListBinder(Class<T> listElementsClass, @NonNull Consumer<List<T>> consumer) {
++        mListElementsClass = listElementsClass;
+         mConsumer = consumer;
+     }
+ 
+@@ -83,7 +86,13 @@ public class ParcelableListBinder<T extends Parcelable> extends Binder {
+                 mCount = data.readInt();
+             }
+             while (i < mCount && data.readInt() != END_OF_PARCEL) {
+-                mList.add(data.readParcelable(null));
++                Object object = data.readParcelable(null);
++                if (mListElementsClass.isAssignableFrom(object.getClass())) {
++                    // Checking list items are of compaitible types to validate against malicious
++                    // apps calling it directly via reflection with non compilable items.
++                    // See b/317048338 for more details
++                    mList.add((T) object);
++                }
+                 i++;
+             }
+             if (i >= mCount) {
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 801b490406cc..c04ca5116c5b 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -59,10 +59,14 @@ import java.io.FileDescriptor;
+ import java.io.FileNotFoundException;
+ import java.io.IOException;
+ import java.io.PrintWriter;
++import java.nio.file.Files;
++import java.nio.file.Paths;
++import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.List;
+ import java.util.Objects;
+ import java.util.UUID;
++import java.util.stream.Collectors;
+ 
+ public class ExternalStorageProvider extends FileSystemProvider {
+     private static final String TAG = "ExternalStorage";
+@@ -75,6 +79,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(AUTHORITY).build();
+ 
+     // docId format: root:path/to/file
++    private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
++
++    private static final String STORAGE_PATH = "/storage/";
+ 
+     private static final String[] DEFAULT_ROOT_PROJECTION = new String[] {
+             Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_TITLE,
+@@ -283,6 +290,101 @@ public class Externa
